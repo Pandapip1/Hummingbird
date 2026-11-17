@@ -19,6 +19,17 @@ enum IsolatedApp {
         return app
     }
 
+    /// An app keeping its data under `dataRoot`, a directory the caller made
+    /// for this purpose (an absolute path, or one inside the app's temporary
+    /// directory), so a test can reuse data it prepared, such as an installed
+    /// plugin, across runs without ever touching real data.
+    @MainActor
+    static func make(dataRoot: String) -> XCUIApplication {
+        let app = make()
+        app.launchEnvironment["HUMMINGBIRD_DEBUG_DATA_ROOT"] = dataRoot
+        return app
+    }
+
     /// `make()`, launched and in the foreground.
     @MainActor
     static func launch() -> XCUIApplication {

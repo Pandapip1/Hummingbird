@@ -154,3 +154,50 @@ private struct IndeterminateSwitch: View {
             .overlay(Capsule().fill(Color.secondary).frame(width: 14, height: 3))
     }
 }
+
+/// A button whose action takes a while. From the tap until the action
+/// finishes, the button takes no input and a spinner shows beside it; if the
+/// action fails, the error shows below it. Its action is `async`, so work that
+/// takes time is started from a control that shows it is running, never from
+/// a plain button that fires a task and shows nothing (`UIActionStateTests`
+/// holds the views to this).
+@MainActor
+struct PendingButton<Label: View>: View {
+    var role: ButtonRole?
+    let action: @MainActor () async throws -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var running = false
+    @State private var failure: String?
+
+    init(role: ButtonRole? = nil, action: @escaping @MainActor () async throws -> Void,
+         @ViewBuilder label: @escaping () -> Label) {
+        self.role = role
+        self.action = action
+        self.label = label
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Button(role: role) {
+                    guard !running else { return }
+                    running = true
+                    failure = nil
+                    Task {
+                        do { try await action() } catch { failure = error.localizedDescription }
+                        running = false
+                    }
+                } label: { label() }
+                .disabled(running)
+                if running { ProgressView() }
+            }
+            PendingFailure(message: failure)
+        }
+    }
+}
+
+extension PendingButton where Label == Text {
+    init(_ title: String, role: ButtonRole? = nil, action: @escaping @MainActor () async throws -> Void) {
+        self.init(role: role, action: action) { Text(title) }
+    }
+}

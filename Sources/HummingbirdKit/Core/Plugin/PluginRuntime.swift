@@ -575,12 +575,12 @@ final class PluginRuntime: @unchecked Sendable {
     }
 
     func call<T: PluginOutput>(_ name: String, _ args: [Any] = [], as type: T.Type = T.self) async throws -> T {
-        try Self.decode(T.self, from: try await callRaw(name, args))
+        try await Self.decode(T.self, from: try await callRaw(name, args))
     }
 
     func pager<Item: PluginOutput>(_ name: String, _ args: [Any] = [], as item: Item.Type) async throws -> PluginPager<Item> {
         let result = try await callRaw(name, args, kind: "pager")
-        return PluginPager(runtime: self, payload: try Self.decodeEnvelope(PagerPayload<Item>.self, from: result.data))
+        return PluginPager(runtime: self, payload: try await Self.decodeEnvelope(PagerPayload<Item>.self, from: result.data))
     }
 
     func nextPageRaw(handle: Int) async throws -> Data {
@@ -604,7 +604,7 @@ final class PluginRuntime: @unchecked Sendable {
         let (result, serial) = try await withHandle(handle) { worker in
             (try worker.evalResult("__jb.callHandleBytes(\(handle), \(jsString(method)), \(jsString(encodedArgs)))"), worker.serial)
         }
-        let encoded = try Self.decodeEnvelope(String.self, from: try await settle(result, on: handle, worker: serial, deadline: deadline))
+        let encoded = try await Self.decodeEnvelope(String.self, from: try await settle(result, on: handle, worker: serial, deadline: deadline))
         guard let bytes = Data(base64Encoded: encoded) else {
             throw PluginError.execution("The plugin returned invalid base64 media data")
         }
@@ -616,12 +616,12 @@ final class PluginRuntime: @unchecked Sendable {
         let data = try await withHandle(handle) { worker in
             try PluginWorker.unwrap(try worker.evalResult("__jb.callHandleForPager(\(handle), \(jsString(method)), \(jsString(encodedArgs)))"))
         }
-        return PluginPager(runtime: self, payload: try Self.decodeEnvelope(PagerPayload<Item>.self, from: data))
+        return PluginPager(runtime: self, payload: try await Self.decodeEnvelope(PagerPayload<Item>.self, from: data))
     }
 
     func subCommentsPager(handle: Int) async throws -> PluginPager<PluginComment> {
         let data = try await withHandle(handle) { worker in try PluginWorker.unwrap(try worker.evalResult("__jb.subComments(\(handle))")) }
-        return PluginPager(runtime: self, payload: try Self.decodeEnvelope(PagerPayload<PluginComment>.self, from: data))
+        return PluginPager(runtime: self, payload: try await Self.decodeEnvelope(PagerPayload<PluginComment>.self, from: data))
     }
 
     struct HandleRef: Decodable, Sendable { var handle: Int; var nextRequest: Int? }
@@ -631,7 +631,7 @@ final class PluginRuntime: @unchecked Sendable {
         let data = try await withHandle(handle) { worker in
             try PluginWorker.unwrap(try worker.evalResult("__jb.callHandleForHandle(\(handle), \(jsString(method)), \(jsString(encodedArgs)))"))
         }
-        return try Self.decodeEnvelope(HandleRef?.self, from: data)
+        return try await Self.decodeEnvelope(HandleRef?.self, from: data)
     }
 
     func handleFromSource(_ name: String, _ args: [Any] = []) async throws -> HandleRef? {
@@ -640,7 +640,7 @@ final class PluginRuntime: @unchecked Sendable {
             try PluginWorker.unwrap(try worker.evalResult("__jb.invokeForHandle(\(jsString(name)), \(jsString(encodedArgs)))"))
         }
         await finish(worker)
-        return try Self.decodeEnvelope(HandleRef?.self, from: data)
+        return try await Self.decodeEnvelope(HandleRef?.self, from: data)
     }
 
     /// Reads a numeric property from a retained plugin object (e.g. a tracker's `nextRequest`).
@@ -664,7 +664,7 @@ final class PluginRuntime: @unchecked Sendable {
     func modifyRequest(handle: Int, url: URL, headers: [String: String]) async throws -> ContainedRequest {
         let result = try await callHandle(handle, "modifyRequest", [url.absoluteString, headers],
                                           timeout: timeouts.requestModifier)
-        let modified = try Self.decodeEnvelope(RawModifiedRequest.self, from: result.data)
+        let modified = try await Self.decodeEnvelope(RawModifiedRequest.self, from: result.data)
         return try ContainedRequest.make(original: url, originalHeaders: headers,
                                          modifiedURL: modified.url, modifiedHeaders: modified.headers, policy: policy)
     }
@@ -677,7 +677,10 @@ final class PluginRuntime: @unchecked Sendable {
     // MARK: decoding
 
     /// Decodes host envelopes (pager payloads, handle refs): bounded in size.
-    static func decodeEnvelope<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    /// Replies can be large, so decoding always runs off the caller's actor:
+    /// the main actor cannot block on it. There is no synchronous form.
+    @concurrent
+    static func decodeEnvelope<T: Decodable & Sendable>(_ type: T.Type, from data: Data) async throws -> T {
         guard data.count <= PluginLimits.maximumResultBytes else { throw PluginError.execution("The plugin returned too much data") }
         do { return try JSONDecoder().decode(T.self, from: data) }
         catch { throw PluginError.execution("Unexpected data from the plugin: \(error.localizedDescription)") }
@@ -685,14 +688,16 @@ final class PluginRuntime: @unchecked Sendable {
 
     /// The only way to turn a plugin's result into a value: decode, then contain
     /// it against the plugin that produced it.
-    static func decode<T: PluginOutput>(_ type: T.Type, from result: PluginResult) throws -> T {
-        var value = try decodeEnvelope(T.self, from: result.data)
+    @concurrent
+    static func decode<T: PluginOutput>(_ type: T.Type, from result: PluginResult) async throws -> T {
+        var value = try await decodeEnvelope(T.self, from: result.data)
         value.contain(result.context)
         return value
     }
 
+    /// The same as `decode`, under the name older call sites use.
     static func decodeOffMain<T: PluginOutput>(_ type: T.Type, from result: PluginResult) async throws -> T {
-        try await Task.detached(priority: .userInitiated) { try decode(type, from: result) }.value
+        try await decode(type, from: result)
     }
 }
 

@@ -62,16 +62,19 @@ struct ContentRow: View {
             case .channel:
                 Button {
                     Logger.routing.info("content_row_open kind=channel")
-                    openRoute(.channel(item.url), title: item.name)
+                    openRoute(.page(for: item), title: item.name)
                 } label: { channelCard }
+                .accessibilityIdentifier("content-row.channel")
             case .playlist:
-                Button { openRoute(.playlist(item.url), title: item.name) } label: { card }
+                Button { openRoute(.page(for: item), title: item.name) } label: { card }
+                    .accessibilityIdentifier("content-row.playlist")
             default:
                 ZStack(alignment: .topTrailing) {
                     Button {
                         Logger.routing.info("content_row_open kind=\(String(describing: item.kind), privacy: .public)")
-                        openRoute(.item(item), title: item.name)
+                        openRoute(.page(for: item), title: item.name)
                     } label: { card }
+                    .accessibilityIdentifier("content-row.\(String(describing: item.kind))")
                     if item.kind == .video {
                         Menu {
                             Button("Play next") { queue.playNext(SavedVideo(item)) }
@@ -194,19 +197,11 @@ struct RouteContent: View {
             case .search: SearchView(browserToolbar: browserToolbar)
             case .library: LibraryView(browserToolbar: browserToolbar)
             case .sources: SourcesView(browserToolbar: browserToolbar)
-            case .content(let url):
-                VideoDetailView(url: url, preview: nil, player: player,
+            case .content(let seed):
+                VideoDetailView(url: seed.url, preview: seed.preview, player: player,
                                 shouldKeepPlaybackWhenHidden: shouldKeepPlaybackWhenHidden)
-            case .item(let item):
-                switch item.kind {
-                case .channel: ChannelView(url: item.url, seed: item)
-                case .playlist: PlaylistView(url: item.url, seed: item)
-                default:
-                    VideoDetailView(url: item.openURL, preview: item, player: player,
-                                    shouldKeepPlaybackWhenHidden: shouldKeepPlaybackWhenHidden)
-                }
-            case .channel(let url): ChannelView(url: url)
-            case .playlist(let url): PlaylistView(url: url)
+            case .channel(let seed): ChannelView(seed: seed)
+            case .playlist(let seed): PlaylistView(seed: seed)
             case .plugin(let id): PluginDetailView(pluginID: id)
             case .settings:
                 NavigationStack {
@@ -228,7 +223,16 @@ struct RouteContent: View {
             }
         }
         // The destination's first frame: the end of its time to first display.
-        .onAppear { let route = route; DispatchQueue.main.async { NavigationTiming.appeared(route) } }
+        .onAppear {
+            let route = route
+            DispatchQueue.main.async {
+                guard let milliseconds = NavigationTiming.appeared(route) else { return }
+                MainActor.assumeIsolated {
+                    NavigationTimingRecord.shared.record(route, milliseconds: milliseconds)
+                }
+            }
+        }
+        .background(NavigationTimingMarker(kind: route.timingKind))
     }
 }
 

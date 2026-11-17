@@ -27,10 +27,12 @@ enum NavigationTiming {
         if let replaced { signposter.endInterval("Navigate", replaced.interval, "superseded") }
     }
 
-    /// The destination for `route` has been drawn.
-    static func appeared(_ route: Route) {
+    /// The destination for `route` has been drawn. Returns its time to first
+    /// display in milliseconds, or nil if no navigation to it was pending.
+    @discardableResult
+    static func appeared(_ route: Route) -> Int? {
         let kind = route.timingKind
-        guard let started = pending.withLock({ $0.removeValue(forKey: kind) }) else { return }
+        guard let started = pending.withLock({ $0.removeValue(forKey: kind) }) else { return nil }
         let elapsed = ContinuousClock.now - started.start
         let milliseconds = Int((Double(elapsed.components.seconds) * 1_000
             + Double(elapsed.components.attoseconds) / 1e15).rounded())
@@ -41,6 +43,7 @@ enum NavigationTiming {
         } else {
             Logger.performance.notice("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public)")
         }
+        return milliseconds
     }
 }
 
@@ -55,12 +58,6 @@ extension Route {
         case .library: "library"
         case .sources: "sources"
         case .content: "content"
-        case .item(let item):
-            switch item.kind {
-            case .channel: "channel"
-            case .playlist: "playlist"
-            default: "content"
-            }
         case .channel: "channel"
         case .playlist: "playlist"
         case .plugin: "plugin"

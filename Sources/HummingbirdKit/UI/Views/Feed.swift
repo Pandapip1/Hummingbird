@@ -551,12 +551,16 @@ struct FeedList<Leading: View, Empty: View>: View {
 
     private var rows: some View {
         Group {
+            if !feed.loadedOnce {
+                // The first page is loading: placeholders, not an empty list.
+                FeedPlaceholderRows()
+            }
             ForEach(feed.items) { item in
                 ContentRow(item: item)
                     .hiddenListRowSeparator()
                     .loadsNextPageWhenLast(item.id == feed.items.last?.id) { await feed.loadMore() }
             }
-            if feed.isLoading { ProgressView().frame(maxWidth: .infinity).hiddenListRowSeparator() }
+            if feed.isLoading && feed.loadedOnce { ProgressView().frame(maxWidth: .infinity).hiddenListRowSeparator() }
             LoadMoreButton(feed: feed)
         }
     }
@@ -582,10 +586,11 @@ struct FeedGrid: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             FeedFailures(feed: feed, inList: false)
+            if !feed.loadedOnce { FeedPlaceholderRows() }
             ContentPreviewGrid(items: feed.items) { _ in
                 await feed.loadMore()
             }
-            if feed.isLoading {
+            if feed.isLoading && feed.loadedOnce {
                 ProgressView().frame(maxWidth: .infinity)
             }
             LoadMoreButton(feed: feed)

@@ -45,7 +45,7 @@ struct SyncSettingsView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Label("Paused on this device until local network access is allowed", systemImage: "pause.circle")
                                     .font(.footnote).foregroundStyle(.secondary)
-                                Button("Allow and Start") { Task { await app.localNetworkSync.retry() } }
+                                PendingButton("Allow and Start") { await app.localNetworkSync.retry() }
                             }
                         case .offOnThisDevice:
                             Label("Turned off on this instance. Turn it on here to sync from this instance too.", systemImage: "info.circle")
@@ -70,7 +70,7 @@ struct SyncSettingsView: View {
                                 Label("Local sync is unavailable", systemImage: "exclamationmark.triangle")
                                     .foregroundStyle(.red)
                                 Text(message).font(.footnote).foregroundStyle(.secondary)
-                                Button("Try Again") { Task { await app.localNetworkSync.retry() } }
+                                PendingButton("Try Again") { await app.localNetworkSync.retry() }
                             }
                         }
                     } footer: {

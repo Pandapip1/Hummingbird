@@ -37,10 +37,9 @@ enum PersistedRoute: Codable, Sendable {
         case .search: self = .search
         case .library: self = .library
         case .sources: self = .sources
-        case .content(let value): self = .content(value)
-        case .item(let item): self = .content(item.openURL)
-        case .channel(let value): self = .channel(value)
-        case .playlist(let value): self = .playlist(value)
+        case .content(let seed): self = .content(seed.url)
+        case .channel(let seed): self = .channel(seed.url)
+        case .playlist(let seed): self = .playlist(seed.url)
         case .plugin(let value): self = .plugin(value)
         case .settings: self = .settings
         case .syncSettings: self = .syncSettings
@@ -62,9 +61,9 @@ enum PersistedRoute: Codable, Sendable {
         case .syncSettings: .syncSettings
         case .parentalControls: .parentalControls
         case .discoverSources: .discoverSources
-        case .content(let value): .content(value)
-        case .channel(let value): .channel(value)
-        case .playlist(let value): .playlist(value)
+        case .content(let value): .content(ContentSeed(url: value))
+        case .channel(let value): .channel(ChannelSeed(url: value))
+        case .playlist(let value): .playlist(PlaylistSeed(url: value))
         case .plugin(let value): .plugin(value)
         }
     }
@@ -90,10 +89,9 @@ extension DynamicTab where Page == Route {
         case .search: return "Search"
         case .library: return "Library"
         case .sources: return "Sources"
-        case .item(let item): return item.name.isEmpty ? "Video" : item.name
-        case .content: return "Loading…"
-        case .channel: return "Channel"
-        case .playlist: return "Playlist"
+        case .content(let seed): return seed.preview.map { $0.name.isEmpty ? "Video" : $0.name } ?? "Loading…"
+        case .channel(let seed): return seed.name ?? "Channel"
+        case .playlist(let seed): return seed.name ?? "Playlist"
         case .plugin: return "Plugin"
         case .settings: return "Settings"
         case .syncSettings: return "Sync"

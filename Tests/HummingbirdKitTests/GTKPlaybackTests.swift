@@ -26,7 +26,7 @@ final class GTKPlaybackTests: XCTestCase {
         let videoURL = ProcessInfo.processInfo.environment["HUMMINGBIRD_YOUTUBE_VIDEO_URL"]
             ?? "https://www.youtube.com/watch?v=ukE4nf9WeQU"
         let data = try await runtime.callRaw("getContentDetails", [videoURL], kind: "details")
-        guard case .video(let details) = try PluginRuntime.decode(ContentDetails.self, from: data) else {
+        guard case .video(let details) = try await PluginRuntime.decode(ContentDetails.self, from: data) else {
             return XCTFail("Expected YouTube video details")
         }
         let options = PlaybackSelector.options(for: details)
@@ -169,7 +169,7 @@ final class GTKPlaybackTests: XCTestCase {
     ) async throws -> (String, Int) {
         for attempt in 0..<2 {
             let data = try await runtime.callRaw("getContentDetails", [url], kind: "details")
-            guard case .video(let details) = try PluginRuntime.decode(ContentDetails.self, from: data) else {
+            guard case .video(let details) = try await PluginRuntime.decode(ContentDetails.self, from: data) else {
                 throw PluginError.execution("Expected YouTube video details")
             }
             let sources = sourceType == "DashManifestRawAudioSource"
@@ -180,7 +180,7 @@ final class GTKPlaybackTests: XCTestCase {
                 throw PluginError.execution("Expected a generated MP4 \(sourceType)")
             }
             do {
-                let manifest = try PluginRuntime.decode(
+                let manifest = try await PluginRuntime.decode(
                     String.self, from: try await runtime.callHandle(handle, "generate")
                 )
                 guard let executor = try await runtime.handleFromCall(handle, "getRequestExecutor") else {
@@ -202,7 +202,7 @@ final class GTKPlaybackTests: XCTestCase {
             let data = try await runtime.callHandle(
                 modifier.handle, "modifyRequest", [source.url, [String: String]()]
             )
-            if let request = try? PluginRuntime.decode(TestModifiedRequest.self, from: data) {
+            if let request = try? await PluginRuntime.decode(TestModifiedRequest.self, from: data) {
                 if let value = request.url, let modifiedURL = URL(string: value) { url = modifiedURL }
                 headers = request.headers ?? [:]
             }

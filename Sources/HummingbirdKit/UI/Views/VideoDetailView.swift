@@ -191,7 +191,7 @@ private struct VideoBody: View {
                 DownloadHealthSection(model: player)
 
                 if let author = item.author, !author.url.isEmpty {
-                    Button { openRoute(.channel(author.url), title: author.name) } label: {
+                    Button { openRoute(.channel(ChannelSeed(author)), title: author.name) } label: {
                         HStack(spacing: 10) {
                             RemoteImage(url: author.thumbnail.flatMap(URL.init(string:)), contentMode: .fill).frame(width: 36, height: 36).clipShape(Circle())
                             VStack(alignment: .leading) {

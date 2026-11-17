@@ -72,7 +72,11 @@ final class Storage: Sendable {
     /// The value stored for `name`. A value that can't be read now is
     /// `unavailable`, never "missing": a caller that saves after reading
     /// must not save then, or it would write over what it couldn't read.
-    func read<T: Decodable>(_ type: T.Type, name: String) -> StoredRead<T> {
+    /// Reading SQLite (and any legacy JSON file) and decoding can take long
+    /// for big values, so this always runs off the caller's actor: the main
+    /// actor cannot block on it.
+    @concurrent
+    func read<T: Decodable & Sendable>(_ type: T.Type, name: String) async -> StoredRead<T> {
         backend.read(type, name: name)
     }
 

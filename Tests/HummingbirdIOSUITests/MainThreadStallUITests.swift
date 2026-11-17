@@ -19,8 +19,7 @@ final class MainThreadStallUITests: XCTestCase {
         guard let root = ProcessInfo.processInfo.environment["HUMMINGBIRD_UI_TEST_DATA_ROOT"], !root.isEmpty else {
             throw XCTSkip("Set TEST_RUNNER_HUMMINGBIRD_UI_TEST_DATA_ROOT to an isolated data directory.")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment["HUMMINGBIRD_DEBUG_DATA_ROOT"] = root
+        let app = IsolatedApp.make(dataRoot: root)
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
 

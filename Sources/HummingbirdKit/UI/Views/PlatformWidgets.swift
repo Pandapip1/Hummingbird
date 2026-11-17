@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftOpenUI
 import ATAppSync
 import DynamicTabbingKit
@@ -315,6 +316,38 @@ struct PageInstanceMarker: View {
             .accessibilityElement()
             .accessibilityIdentifier("page-instance.\(page)")
             .accessibilityLabel(instance)
+        #else
+        EmptyView()
+        #endif
+    }
+}
+
+/// Each route kind's latest time to first display, for `NavigationTimingMarker`.
+@MainActor
+@Observable
+final class NavigationTimingRecord {
+    static let shared = NavigationTimingRecord()
+    private(set) var milliseconds: [String: Int] = [:]
+
+    func record(_ route: Route, milliseconds value: Int) {
+        milliseconds[route.timingKind] = value
+    }
+}
+
+/// Debug builds: an invisible accessibility element (`ttfd.<route kind>`)
+/// whose label is that kind of page's latest time to first display in
+/// milliseconds, so UI tests can hold every route to `NavigationTiming.budget`.
+@MainActor
+struct NavigationTimingMarker: View {
+    let kind: String
+
+    var body: some View {
+        #if DEBUG
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityIdentifier("ttfd.\(kind)")
+            .accessibilityLabel(NavigationTimingRecord.shared.milliseconds[kind].map(String.init) ?? "")
         #else
         EmptyView()
         #endif

@@ -43,7 +43,7 @@ final class YouTubePluginCompatibilityTests: XCTestCase {
 
         let url = fixtureVideoURL
         let data = try await runtime.callRaw("getContentDetails", [url], kind: "details")
-        guard case .video(let details) = try PluginRuntime.decode(ContentDetails.self, from: data) else {
+        guard case .video(let details) = try await PluginRuntime.decode(ContentDetails.self, from: data) else {
             return XCTFail("Expected video details")
         }
         XCTAssertFalse(details.videoSources.isEmpty && details.hls == nil && details.live == nil)
@@ -67,7 +67,7 @@ final class YouTubePluginCompatibilityTests: XCTestCase {
            let source = details.videoSources.first(where: { $0.container == "video/mp4" }),
            let handle = source.handle {
             let manifestData = try await runtime.callHandle(handle, "generate")
-            let manifest = try PluginRuntime.decode(String.self, from: manifestData)
+            let manifest = try await PluginRuntime.decode(String.self, from: manifestData)
             print("[youtube manifest] \(manifest.prefix(1_000))")
             if let executor = try await runtime.handleFromCall(handle, "getRequestExecutor") {
                 print("[youtube executor] handle=\(executor.handle)")
@@ -155,7 +155,7 @@ final class YouTubePluginCompatibilityTests: XCTestCase {
                 for attempt in 0..<3 where text?.isEmpty ?? true {
                     if attempt > 0 { try await Task.sleep(for: .milliseconds(500)) }
                     if let data = try? await runtime.callHandle(handle, "getSubtitles") {
-                        text = try? PluginRuntime.decode(String.self, from: data)
+                        text = try? await PluginRuntime.decode(String.self, from: data)
                     }
                 }
             }
@@ -176,14 +176,14 @@ final class YouTubePluginCompatibilityTests: XCTestCase {
         }
         let playlists = try await runtime.pager("searchPlaylists", ["Swift programming"], as: ContentItem.self)
         let item = try XCTUnwrap(playlists.initial.first)
-        let payload = try PluginRuntime.decode(
+        let payload = try await PluginRuntime.decode(
             PlaylistDetailsPayload.self,
             from: try await runtime.callRaw("getPlaylist", [item.url], kind: "playlist")
         )
         XCTAssertFalse(payload.header.name.isEmpty)
         XCTAssertFalse(payload.contents.results.compactMap(\.value).isEmpty)
         if payload.contents.hasMore {
-            let next = try PluginRuntime.decodeEnvelope(
+            let next = try await PluginRuntime.decodeEnvelope(
                 PagerPayload<ContentItem>.self,
                 from: try await runtime.nextPageRaw(handle: payload.contents.pager)
             )
@@ -399,7 +399,7 @@ final class YouTubePluginCompatibilityTests: XCTestCase {
 
     private func videoDetails(_ runtime: PluginRuntime, url: String? = nil) async throws -> VideoDetails {
         let data = try await runtime.callRaw("getContentDetails", [url ?? fixtureVideoURL], kind: "details")
-        guard case .video(let details) = try PluginRuntime.decode(ContentDetails.self, from: data) else {
+        guard case .video(let details) = try await PluginRuntime.decode(ContentDetails.self, from: data) else {
             throw PluginError.execution("Expected YouTube video details")
         }
         return details
@@ -412,7 +412,7 @@ final class YouTubePluginCompatibilityTests: XCTestCase {
     ) async throws -> (String, Int) {
         for attempt in 0..<2 {
             let data = try await runtime.callRaw("getContentDetails", [url], kind: "details")
-            guard case .video(let details) = try PluginRuntime.decode(ContentDetails.self, from: data) else {
+            guard case .video(let details) = try await PluginRuntime.decode(ContentDetails.self, from: data) else {
                 throw PluginError.execution("Expected YouTube video details")
             }
             let sources = sourceType == "DashManifestRawAudioSource"
@@ -424,7 +424,7 @@ final class YouTubePluginCompatibilityTests: XCTestCase {
                 throw PluginError.execution("Expected a generated MP4 \(sourceType)")
             }
             do {
-                let manifest = try PluginRuntime.decode(
+                let manifest = try await PluginRuntime.decode(
                     String.self, from: try await runtime.callHandle(handle, "generate")
                 )
                 guard let executor = try await runtime.handleFromCall(handle, "getRequestExecutor") else {

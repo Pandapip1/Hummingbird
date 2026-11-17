@@ -14,10 +14,11 @@ struct HomeView: View {
         NavigationStack {
             Group {
                 if app.plugins.enabledPlugins.isEmpty { NoSourcesView() }
-                else if app.homeFeed.loadedOnce {
+                else {
+                    // Before the first page arrives the list shows placeholder rows.
                     FeedList(feed: app.homeFeed, emptyTitle: "Nothing to show", emptyMessage: "Your sources returned no home feed.")
                         .refreshable { await app.loadHome(force: true) }
-                } else { ProgressView() }
+                }
             }
             .navigationTitle("Home")
             .profileSwitcherToolbarItem()
@@ -109,9 +110,9 @@ struct SearchView: View {
                 set: { if !$0 { pendingURL = nil } }
             ), titleVisibility: .visible) {
                 if let url = pendingURL {
-                    Button("Video or Stream") { openRoute(.content(url), title: "Video"); pendingURL = nil }
-                    Button("Channel") { openRoute(.channel(url), title: "Channel"); pendingURL = nil }
-                    Button("Playlist") { openRoute(.playlist(url), title: "Playlist"); pendingURL = nil }
+                    Button("Video or Stream") { openRoute(.content(ContentSeed(url: url)), title: "Video"); pendingURL = nil }
+                    Button("Channel") { openRoute(.channel(ChannelSeed(url: url)), title: "Channel"); pendingURL = nil }
+                    Button("Playlist") { openRoute(.playlist(PlaylistSeed(url: url)), title: "Playlist"); pendingURL = nil }
                 }
                 Button("Cancel", role: .cancel) { pendingURL = nil }
             } message: {
@@ -139,7 +140,7 @@ struct SearchView: View {
             let link = address.absoluteString
             let routes = await app.platform.recognizedRoutes(for: link)
             guard generation == searchGeneration else { return }
-            Logger.routing.info("manual_url_matches content=\(routes.contains(.content(link))) channel=\(routes.contains(.channel(link))) playlist=\(routes.contains(.playlist(link)))")
+            Logger.routing.info("manual_url_matches content=\(routes.contains(.content(ContentSeed(url: link)))) channel=\(routes.contains(.channel(ChannelSeed(url: link)))) playlist=\(routes.contains(.playlist(PlaylistSeed(url: link))))")
             if routes.count == 1, let route = routes.first {
                 openRoute(route)
             } else if routes.count > 1 {
@@ -247,7 +248,7 @@ struct ManageSubscriptionsView: View {
     var body: some View {
         List {
             ForEach(app.library.subscriptions) { sub in
-                Button { openRoute(.channel(sub.channelURL), title: sub.name) } label: {
+                Button { openRoute(.channel(ChannelSeed(sub)), title: sub.name) } label: {
                     HStack(spacing: 12) {
                         RemoteImage(url: sub.thumbnail.flatMap(URL.init(string:)), contentMode: .fill).frame(width: 40, height: 40).clipShape(Circle())
                         VStack(alignment: .leading) {
@@ -368,7 +369,7 @@ struct PlaybackQueueView: View {
         List {
             ForEach(queue.items) { video in
                 HStack(spacing: 8) {
-                    Button { openRoute(.item(ContentItem(saved: video)), title: video.name) } label: {
+                    Button { openRoute(.page(for: ContentItem(saved: video)), title: video.name) } label: {
                         HStack(spacing: 8) {
                         if video.id == queue.currentID {
                             Image(systemName: "play.fill").foregroundStyle(Color.accentColor)

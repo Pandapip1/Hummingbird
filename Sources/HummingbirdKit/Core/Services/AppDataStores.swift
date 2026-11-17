@@ -188,7 +188,7 @@ public final class AppDataStores: Sendable {
         return liveStores.withLock { stores in
             let key = credentialServiceNamespace ?? ""
             if let existing = stores[key] { return existing }
-            #if DEBUG
+            #if DEBUG || HUMMINGBIRD_PROFILING
             if let root = ProcessInfo.processInfo.environment[debugDataRootVariable], !root.isEmpty {
                 // A relative root is inside the app's own temporary directory,
                 // which UI tests use so isolation works on devices too.
@@ -231,7 +231,7 @@ public final class AppDataStores: Sendable {
         }
     }
 
-    #if DEBUG
+    #if DEBUG || HUMMINGBIRD_PROFILING
     /// Debug builds only: launch with `HUMMINGBIRD_DEBUG_DATA_ROOT=<directory>`
     /// to keep everything under that directory, with a UserDefaults suite of
     /// its own and an in-memory credential store, so profiling or trying out
@@ -259,7 +259,7 @@ public final class AppDataStores: Sendable {
     }
 }
 
-#if DEBUG
+#if DEBUG || HUMMINGBIRD_PROFILING
 /// Credentials kept in memory for the life of the process, for debug launches
 /// isolated with `HUMMINGBIRD_DEBUG_DATA_ROOT`.
 final class EphemeralCredentialStore: CredentialStore {

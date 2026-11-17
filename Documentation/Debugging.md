@@ -26,7 +26,7 @@ them.
 | `routing` | which plugin handles a URL; content rows opened; `details_timing` (`route_ms`, `details_ms`: the plugin's `getContentDetails`) |
 | `account` | AT Protocol sign-in |
 | `permissions` | the permission record |
-| `performance` | MetricKit diagnostics, render stalls |
+| `performance` | MetricKit diagnostics, render stalls, `ttfd route=<kind> ms=…` (time to first display of every navigation; an error past the 200 ms budget) |
 | `appsync.lan` | refused LAN sync requests (ATAppSync) |
 
 **Privacy.** Interpolated strings are private unless marked `.public`. Only
@@ -96,7 +96,7 @@ Signposts (`OSSignposter`, same subsystem) mark the slow paths:
 | `account` | `OAuthSignIn`, `OAuthAuthorize`, `SaveCredential`, `KeychainRead` | |
 | `sync` | `SyncPass`, `LANPull`, `PDSPull` | |
 | `appsync.lan` | `LANRequest`, `LANServe` | |
-| `performance` | `RenderStall` (debug builds: the main thread answering 250 ms or more late) | |
+| `performance` | `RenderStall` (debug builds: the main thread answering 250 ms or more late), `Navigate` (a tap to the destination's first frame; ends with `ms=` and `over-budget` past 200 ms) | |
 
 To see them, either add the **os_signpost** instrument (filter on the
 subsystem) or use the Hummingbird instrument, which shows them as a timeline
@@ -228,6 +228,17 @@ main actor. For more checks, set `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` in a
 scheme's environment, which makes blocking the Swift concurrency pool show up
 quickly.
 
+### Time to first display
+
+Every navigation is timed from the tap to the destination's first frame
+(`NavigationTiming`): a `Navigate` signpost and a `ttfd` log entry per route
+kind. Pages must appear at once: a route to a channel, playlist or video
+carries what its opener knew (`ChannelSeed`, `PlaylistSeed`, `ContentSeed`),
+which the page draws in its first frame with `LoadingPlaceholder`s for the
+rest (`PagePhase` has no seedless loading state). In debug builds each
+route's latest time is also the label of an invisible `ttfd.<kind>`
+accessibility element, which `NavigationTTFDUITests` holds to the budget.
+
 ## Isolated data
 
 A debug build launched with `HUMMINGBIRD_DEBUG_DATA_ROOT=<directory>` keeps
@@ -241,6 +252,22 @@ UI tests must launch the app this way: with `IsolatedApp.make()` or
 `IsolatedApp.launch()` (`Tests/UITestSupport`), which give every launch a
 fresh data root. `UITestIsolationTests` fails if a UI test creates an
 `XCUIApplication` itself. Relaunching the same instance keeps its data.
+
+## Profiling release builds
+
+Release builds refuse `HUMMINGBIRD_DEBUG_DATA_ROOT`, so that nothing can point
+a shipping build away from the user's data. To measure launch time or hangs
+in release code on isolated data, build with `Config/Profiling.xcconfig`,
+which defines `HUMMINGBIRD_PROFILING` and lets a Release build honour the
+variable like a debug build. Never ship such a build.
+
+```sh
+XCODE_XCCONFIG_FILE=Config/Profiling.xcconfig xcodebuild -configuration Release \
+  -scheme Hummingbird -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath DerivedData build
+xcrun simctl install booted DerivedData/Build/Products/Release-iphonesimulator/Hummingbird.app
+SIMCTL_CHILD_HUMMINGBIRD_DEBUG_DATA_ROOT=profiling xcrun xctrace record --template 'App Launch' \
+  --device <udid> --launch -- com.eightybps.hummingbird
+```
 
 ## Linux (GTK build)
 

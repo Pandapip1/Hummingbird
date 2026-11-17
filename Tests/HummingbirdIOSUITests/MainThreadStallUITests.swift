@@ -63,6 +63,42 @@ final class MainThreadStallUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(3))
     }
 
+    /// Task 68's two stalls, for tracing: pulling Home to refresh, and tapping
+    /// the search field. Pauses mark each step in a trace (`STEP` markers in
+    /// the test log); the watchdog's render_stall entries give the numbers.
+    @MainActor
+    func testHomeRefreshAndSearchFieldTap() throws {
+        guard let root = ProcessInfo.processInfo.environment["HUMMINGBIRD_UI_TEST_DATA_ROOT"], !root.isEmpty else {
+            throw XCTSkip("Set TEST_RUNNER_HUMMINGBIRD_UI_TEST_DATA_ROOT to an isolated data directory.")
+        }
+        let app = IsolatedApp.make(dataRoot: root)
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        openNewTab(named: "Sources", in: app)
+        installYouTubeIfNeeded(in: app)
+
+        openNewTab(named: "Home", in: app)
+        XCTAssertTrue(app.buttons.matching(identifier: "content-row.video").firstMatch.waitForExistence(timeout: 60))
+        RunLoop.current.run(until: Date().addingTimeInterval(5))
+        for round in 1...3 {
+            NSLog("STEP home-refresh \(round)")
+            app.swipeDown(velocity: .slow)
+            RunLoop.current.run(until: Date().addingTimeInterval(6))
+        }
+
+        openNewTab(named: "Search", in: app)
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        for round in 1...3 {
+            let field = app.searchFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            NSLog("STEP search-tap \(round)")
+            field.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(4))
+            if app.buttons["Cancel"].firstMatch.exists { app.buttons["Cancel"].firstMatch.tap() }
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+        }
+    }
+
     @MainActor
     private func installYouTubeIfNeeded(in app: XCUIApplication) {
         if app.staticTexts["YouTube"].waitForExistence(timeout: 2) { return }

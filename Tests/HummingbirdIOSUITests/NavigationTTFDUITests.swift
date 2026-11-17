@@ -101,7 +101,10 @@ final class NavigationTTFDUITests: XCTestCase {
         let installAnyway = app.buttons["Install anyway"]
         guard install.waitForExistence(timeout: 60) || installAnyway.waitForExistence(timeout: 1) else { return false }
         (install.exists ? install : installAnyway).tap()
-        return app.staticTexts["YouTube"].waitForExistence(timeout: 30)
+        // The installed source's row (a button whose label includes its name).
+        return app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "YouTube")).firstMatch
+            .waitForExistence(timeout: 30)
     }
 
     @MainActor

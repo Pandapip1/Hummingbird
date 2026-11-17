@@ -302,7 +302,7 @@ struct QRCodeScanner: View {
 }
 
 
-/// Debug builds: an invisible accessibility element naming this instance of
+/// Debug and profiling builds: an invisible accessibility element naming this instance of
 /// a page, so UI tests can check that switching tabs or opening the tab
 /// overview never rebuilds the page (which would lose its state).
 struct PageInstanceMarker: View {
@@ -310,7 +310,7 @@ struct PageInstanceMarker: View {
     @State private var instance = UUID().uuidString
 
     var body: some View {
-        #if DEBUG
+        #if DEBUG || HUMMINGBIRD_PROFILING
         Color.clear
             .frame(width: 1, height: 1)
             .accessibilityElement()
@@ -334,7 +334,7 @@ final class NavigationTimingRecord {
     }
 }
 
-/// Debug builds: an invisible accessibility element (`ttfd.<route kind>`)
+/// Debug and profiling builds: an invisible accessibility element (`ttfd.<route kind>`)
 /// whose label is that kind of page's latest time to first display in
 /// milliseconds, so UI tests can hold every route to `NavigationTiming.budget`.
 @MainActor
@@ -342,7 +342,7 @@ struct NavigationTimingMarker: View {
     let kind: String
 
     var body: some View {
-        #if DEBUG
+        #if DEBUG || HUMMINGBIRD_PROFILING
         Color.clear
             .frame(width: 1, height: 1)
             .accessibilityElement()

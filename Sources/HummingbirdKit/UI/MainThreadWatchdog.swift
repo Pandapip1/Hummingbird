@@ -109,8 +109,13 @@ final class MainThreadWatchdog: Sendable {
         guard elapsed >= Self.threshold, !ignored else { return }
         let milliseconds = Self.milliseconds(elapsed)
         let began = Date().addingTimeInterval(-Self.seconds(elapsed))
+        let debugged = ProcessLaunch.isDebuggerAttached
         Task { @MainActor in
-            let context = WatchdogContext.provider?() ?? [:]
+            var context = WatchdogContext.provider?() ?? [:]
+            // Under a debugger, library loads stop the process in short
+            // bursts that add up to apparent stalls; mark them so they can be
+            // told apart.
+            if debugged { context["debugger"] = "attached" }
             let described = context.sorted { $0.key < $1.key }
                 .map { "\($0.key)=\($0.value)" }
                 .joined(separator: " ")

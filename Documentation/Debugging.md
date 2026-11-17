@@ -283,7 +283,7 @@ fresh data root. `UITestIsolationTests` fails if a UI test creates an
 
 A cold build of Hummingbird and SwiftOpenUI takes a long time, and every new
 worktree, or every build with its own `-derivedDataPath`, used to start cold.
-Two things keep builds warm:
+Two things can keep builds warm; the second matters more:
 
 - **One compilation cache for every worktree.** `Config/CompilationCache.xcconfig`
   turns on Xcode's compilation caching (`COMPILATION_CACHE_ENABLE_CACHING`, with
@@ -291,9 +291,8 @@ Two things keep builds warm:
   `~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex`
   (`COMPILATION_CACHE_CAS_PATH`). A branch then reuses whatever any other
   branch compiled from the same inputs, such as SwiftOpenUI at the same commit.
-  The project's own targets use it through `project.yml`. Swift package
-  targets don't take project settings, so command-line builds pass the file to
-  every target:
+  It is opt-in: pass the file to every target, Swift package targets
+  included, with `XCODE_XCCONFIG_FILE`:
 
   ```sh
   XCODE_XCCONFIG_FILE=Config/CompilationCache.xcconfig xcodebuild -jobs 2 …

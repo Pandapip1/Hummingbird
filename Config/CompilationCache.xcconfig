@@ -6,9 +6,7 @@
 // starts cold. Pointing every build at one store lets a branch reuse what any
 // other branch already compiled, such as SwiftOpenUI at the same commit.
 //
-// The project applies this file to its own targets (project.yml). Swift
-// package targets that Xcode builds don't take project settings; for those,
-// command-line builds pass it to every target:
+// Opt-in: pass it to every target, Swift package targets included:
 //
 //     XCODE_XCCONFIG_FILE=Config/CompilationCache.xcconfig xcodebuild …
 //

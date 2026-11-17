@@ -1,0 +1,72 @@
+import Foundation
+import os
+import Synchronization
+
+/// Times each navigation from the tap to the destination's first frame
+/// (time to first display): a `Navigate` signpost interval (category
+/// `performance`) and a `ttfd route=<kind> ms=…` log entry. Destinations
+/// must appear at once, with placeholders for whatever is still loading;
+/// this is how that is checked.
+enum NavigationTiming {
+    /// The longest a destination may take to appear.
+    static let budget: Duration = .milliseconds(200)
+
+    private struct Pending: Sendable {
+        let start: ContinuousClock.Instant
+        let interval: OSSignpostIntervalState
+    }
+
+    private static let pending = Mutex<[String: Pending]>([:])
+
+    /// A navigation to `route` was requested.
+    static func began(_ route: Route) {
+        let kind = route.timingKind
+        let signposter = OSSignposter.performance
+        let interval = signposter.beginInterval("Navigate", id: signposter.makeSignpostID(), "\(kind, privacy: .public)")
+        let replaced = pending.withLock { $0.updateValue(Pending(start: .now, interval: interval), forKey: kind) }
+        if let replaced { signposter.endInterval("Navigate", replaced.interval, "superseded") }
+    }
+
+    /// The destination for `route` has been drawn.
+    static func appeared(_ route: Route) {
+        let kind = route.timingKind
+        guard let started = pending.withLock({ $0.removeValue(forKey: kind) }) else { return }
+        let elapsed = ContinuousClock.now - started.start
+        let milliseconds = Int((Double(elapsed.components.seconds) * 1_000
+            + Double(elapsed.components.attoseconds) / 1e15).rounded())
+        let overBudget = elapsed > budget
+        OSSignposter.performance.endInterval("Navigate", started.interval, "ms=\(milliseconds)\(overBudget ? " over-budget" : "")")
+        if overBudget {
+            Logger.performance.error("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) over-budget")
+        } else {
+            Logger.performance.notice("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public)")
+        }
+    }
+}
+
+extension Route {
+    /// The kind of destination, without anything that names what was opened.
+    var timingKind: String {
+        switch self {
+        case .home: "home"
+        case .subscriptions: "subscriptions"
+        case .manageSubscriptions: "manageSubscriptions"
+        case .search: "search"
+        case .library: "library"
+        case .sources: "sources"
+        case .content: "content"
+        case .item(let item):
+            switch item.kind {
+            case .channel: "channel"
+            case .playlist: "playlist"
+            default: "content"
+            }
+        case .channel: "channel"
+        case .playlist: "playlist"
+        case .plugin: "plugin"
+        case .settings: "settings"
+        case .syncSettings: "syncSettings"
+        case .oauthAuthorization: "oauthAuthorization"
+        }
+    }
+}

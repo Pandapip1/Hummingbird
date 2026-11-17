@@ -112,7 +112,10 @@ extension DynamicTab where Page == Route {
 struct OpenRouteAction: Sendable {
     let action: @MainActor @Sendable (Route, String?) -> Void
     @MainActor
-    func callAsFunction(_ route: Route, title: String? = nil) { action(route, title) }
+    func callAsFunction(_ route: Route, title: String? = nil) {
+        NavigationTiming.began(route)
+        action(route, title)
+    }
 }
 
 private struct OpenRouteKey: EnvironmentKey {

@@ -6,6 +6,8 @@ import SwiftOpenUI
 @MainActor
 struct ChannelView: View {
     let url: String
+    /// What the tapped card already showed, drawn at once while the channel loads.
+    var seed: ContentItem? = nil
     @Environment(AppModel.self) private var app
     @State private var loadState: LoadState = .loading
     @State private var feed: FeedModel?
@@ -23,7 +25,7 @@ struct ChannelView: View {
     var body: some View {
         Group {
             switch loadState {
-            case .loading: ProgressView()
+            case .loading: SeededLoadingPage(seed: seed, avatar: true)
             case .failed(let m): LoadingErrorView(message: m) { Task { await load() } }
             case .loaded(let rt, let info): content(rt, info)
             }
@@ -261,6 +263,8 @@ enum ChannelFeedPlan {
 @MainActor
 struct PlaylistView: View {
     let url: String
+    /// What the tapped card already showed, drawn at once while the playlist loads.
+    var seed: ContentItem? = nil
     @Environment(AppModel.self) private var app
     @State private var title = "Playlist"
     @State private var header: ContentItem?
@@ -289,9 +293,9 @@ struct PlaylistView: View {
                         }.hiddenListRowSeparator()
                     }
                 }
-            } else { ProgressView() }
+            } else { SeededLoadingPage(seed: seed) }
         }
-        .navigationTitle(title)
+        .navigationTitle(header?.name ?? seed?.name ?? title)
         .detailNavigationStyle()
         .browserTaskOnceVisible(id: url) { await load() }
     }
@@ -321,5 +325,51 @@ struct PlaylistView: View {
         let videos = loaded.items.filter { $0.kind == .video || $0.kind == .nested }.map { SavedVideo($0) }
         app.library.createPlaylist(name: header.name, videos: videos)
         saveNote = loaded.isComplete ? "Saved \(videos.count) videos." : "Saved the first \(videos.count) videos; the playlist is longer than can be saved at once."
+    }
+}
+
+/// A page whose content is still loading: what the tapped card already
+/// showed (its image and title) and placeholders for the rest, so the page
+/// appears at once instead of a spinner on an empty screen.
+@MainActor
+struct SeededLoadingPage: View {
+    let seed: ContentItem?
+    /// Channels show a round avatar; playlists a wide thumbnail.
+    var avatar = false
+
+    var body: some View {
+        List {
+            HStack(alignment: .center, spacing: 12) {
+                Group {
+                    if let image = seed?.thumbnail.flatMap(URL.init(string:)) {
+                        RemoteImage(url: image)
+                    } else {
+                        LoadingPlaceholder(height: avatar ? 64 : 72)
+                    }
+                }
+                .frame(width: avatar ? 64 : 128, height: avatar ? 64 : 72)
+                .clipShape(RoundedRectangle(cornerRadius: avatar ? 32 : 8))
+                VStack(alignment: .leading, spacing: 6) {
+                    if let name = seed?.name, !name.isEmpty {
+                        Text(name).font(.title3.bold()).lineLimit(2)
+                    } else {
+                        LoadingPlaceholder(width: 180, height: 20)
+                    }
+                    LoadingPlaceholder(width: 120, height: 14)
+                }
+            }
+            .hiddenListRowSeparator()
+            ForEach(0..<6, id: \.self) { _ in
+                HStack(spacing: 12) {
+                    LoadingPlaceholder(width: 120, height: 68, cornerRadius: 8)
+                    VStack(alignment: .leading, spacing: 6) {
+                        LoadingPlaceholder(height: 14)
+                        LoadingPlaceholder(width: 140, height: 12)
+                    }
+                }
+                .hiddenListRowSeparator()
+            }
+        }
+        .accessibilityLabel(seed.map { "Loading \($0.name)" } ?? "Loading")
     }
 }

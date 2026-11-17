@@ -199,8 +199,8 @@ struct RouteContent: View {
                                 shouldKeepPlaybackWhenHidden: shouldKeepPlaybackWhenHidden)
             case .item(let item):
                 switch item.kind {
-                case .channel: ChannelView(url: item.url)
-                case .playlist: PlaylistView(url: item.url)
+                case .channel: ChannelView(url: item.url, seed: item)
+                case .playlist: PlaylistView(url: item.url, seed: item)
                 default:
                     VideoDetailView(url: item.openURL, preview: item, player: player,
                                     shouldKeepPlaybackWhenHidden: shouldKeepPlaybackWhenHidden)
@@ -227,6 +227,8 @@ struct RouteContent: View {
             case .oauthAuthorization(let id): OAuthAuthorizationView(id: id)
             }
         }
+        // The destination's first frame: the end of its time to first display.
+        .onAppear { let route = route; DispatchQueue.main.async { NavigationTiming.appeared(route) } }
     }
 }
 

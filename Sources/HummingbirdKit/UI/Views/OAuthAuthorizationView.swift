@@ -70,15 +70,14 @@ final class OAuthWebPageStore {
 
     fileprivate func page(for authorization: OAuthTabAuthorization) -> OAuthWebPage {
         if let page = pages[authorization.id] { return page }
-        var configuration = OAuthWebPage.Configuration()
-        configuration.websiteDataStore = .nonPersistent()
+        // Prepared ahead of time; its store is its own, new and non-persistent.
         let page = OAuthWebPage(
-            configuration: configuration,
+            prepared: .oauthSignIn,
             navigationDecider: OAuthNavigationDecider(authorization: authorization)
         )
         page.load(authorization.authorizationURL)
         pages[authorization.id] = page
-        dataStores[authorization.id] = configuration.websiteDataStore
+        dataStores[authorization.id] = page.websiteDataStore
         return page
     }
 

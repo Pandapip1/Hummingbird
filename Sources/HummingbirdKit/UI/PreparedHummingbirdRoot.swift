@@ -80,6 +80,9 @@ public struct PreparedHummingbirdRoot: View {
                 .task(id: "\(credentialsLocked):\(profileID?.uuidString ?? "default")") {
                     guard !credentialsLocked else { return }
                     root = await HummingbirdRoot.prepared(stores: stores, profileID: profileID)
+                    // Web views for sign-ins and the plugin browser, made at idle
+                    // moments after launch so opening one never stalls.
+                    PreparedWebPages.start()
                 }
             }
         }

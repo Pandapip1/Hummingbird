@@ -6,6 +6,10 @@ options:
     tvOS: "18.0"
     visionOS: "2.0"
   createIntermediateGroups: true
+# Compilation caching shared by every worktree (Config/CompilationCache.xcconfig).
+configFiles:
+  Debug: Config/CompilationCache.xcconfig
+  Release: Config/CompilationCache.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"

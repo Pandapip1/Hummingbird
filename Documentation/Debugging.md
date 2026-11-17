@@ -278,3 +278,35 @@ fresh data root. `UITestIsolationTests` fails if a UI test creates an
 - **lldb:** `lldb .build/debug/Hummingbird-gtk`, then `command source
   Tools/lldb/hummingbird.lldb`. The formatters and `hb` commands name only
   Hummingbird and ATProtoKit types, so they work unchanged.
+
+## Faster builds
+
+A cold build of Hummingbird and SwiftOpenUI takes a long time, and every new
+worktree, or every build with its own `-derivedDataPath`, used to start cold.
+Two things keep builds warm:
+
+- **One compilation cache for every worktree.** `Config/CompilationCache.xcconfig`
+  turns on Xcode's compilation caching (`COMPILATION_CACHE_ENABLE_CACHING`, with
+  explicitly built modules) and points every build at one store,
+  `~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex`
+  (`COMPILATION_CACHE_CAS_PATH`). A branch then reuses whatever any other
+  branch compiled from the same inputs, such as SwiftOpenUI at the same commit.
+  The project's own targets use it through `project.yml`. Swift package
+  targets don't take project settings, so command-line builds pass the file to
+  every target:
+
+  ```sh
+  XCODE_XCCONFIG_FILE=Config/CompilationCache.xcconfig xcodebuild -jobs 2 …
+  ```
+
+  The store grows; `COMPILATION_CACHE_LIMIT_SIZE` or
+  `COMPILATION_CACHE_LIMIT_PERCENT` bound it, and deleting the directory
+  empties it.
+- **A DerivedData directory per worktree that outlives the build.** Build with
+  `-derivedDataPath DerivedData` inside the worktree (it is ignored by git), or
+  leave Xcode's default, rather than a temporary directory, so the next build
+  of that worktree is incremental.
+
+`swift build` and `swift test` keep their own `.build` directory per
+worktree, which is incremental after the first build; SwiftPM's default build
+system has no shared compilation cache.

@@ -19,3 +19,11 @@ COMPILATION_CACHE_ENABLE_CACHING = YES
 SWIFT_ENABLE_EXPLICIT_MODULES = YES
 CLANG_ENABLE_EXPLICIT_MODULES = YES
 COMPILATION_CACHE_CAS_PATH = $(HOME)/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+
+// Without these, each worktree's own path is part of the cache keys, so a
+// second worktree reuses only about half of what the first compiled. Prefix
+// mapping replaces the project, SDK and toolchain paths with canonical ones.
+SWIFT_ENABLE_PREFIX_MAPPING = YES
+SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = YES
+CLANG_ENABLE_PREFIX_MAPPING = YES
+CLANG_ENABLE_PROJECT_PREFIX_MAPPING = YES

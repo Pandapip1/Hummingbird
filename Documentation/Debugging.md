@@ -301,7 +301,15 @@ Two things keep builds warm:
 
   The store grows; `COMPILATION_CACHE_LIMIT_SIZE` or
   `COMPILATION_CACHE_LIMIT_PERCENT` bound it, and deleting the directory
-  empties it.
+  empties it. Prefix mapping (`SWIFT_ENABLE_PREFIX_MAPPING` and friends)
+  keeps each worktree's path out of the cache keys.
+
+  Measured on an 8 GB Mac at `-jobs 2` (macOS Debug, 2026-11-16): a first
+  build of a second worktree took about the same time with the shared cache
+  as without (349 s against 351 s) although 60% of compile tasks hit it;
+  dependency scanning, explicitly built modules and linking dominate, and
+  the store reached 2.9 GB. The cache is optional; the per-worktree
+  DerivedData below matters more.
 - **A DerivedData directory per worktree that outlives the build.** Build with
   `-derivedDataPath DerivedData` inside the worktree (it is ignored by git), or
   leave Xcode's default, rather than a temporary directory, so the next build

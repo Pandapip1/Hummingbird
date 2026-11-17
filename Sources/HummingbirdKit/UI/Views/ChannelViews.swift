@@ -342,7 +342,7 @@ struct SeededLoadingPage: View {
             HStack(alignment: .center, spacing: 12) {
                 Group {
                     if let image = seed?.thumbnail.flatMap(URL.init(string:)) {
-                        RemoteImage(url: image)
+                        RemoteImage(url: image, contentMode: .fill)
                     } else {
                         LoadingPlaceholder(height: avatar ? 64 : 72)
                     }

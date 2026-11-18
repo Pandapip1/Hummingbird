@@ -21,8 +21,14 @@ final class UIActionStateTests: XCTestCase {
         while let file = enumerator?.nextObject() as? URL {
             guard file.pathExtension == "swift" else { continue }
             let source = try String(contentsOf: file, encoding: .utf8)
-            for (index, line) in source.components(separatedBy: "\n").enumerated() {
-                guard line.range(of: #"\bButton\b[^\n]*\{\s*Task\s*\{"#, options: .regularExpression) != nil else { continue }
+            let lines = source.components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() {
+                // `Button { Task {` on one line, or `Button {` with `Task {` opening the next.
+                let sameLine = line.range(of: #"\bButton\b[^\n]*\{\s*Task\s*\{"#, options: .regularExpression) != nil
+                let nextLine = line.range(of: #"\bButton\b[^\n]*\{\s*$"#, options: .regularExpression) != nil
+                    && index + 1 < lines.count
+                    && lines[index + 1].trimmingCharacters(in: .whitespaces).hasPrefix("Task {")
+                guard sameLine || nextLine else { continue }
                 let key = pending.first { entry in
                     let parts = entry.components(separatedBy: ": ")
                     return file.lastPathComponent == parts[0] && line.contains(parts[1])

@@ -111,6 +111,7 @@ struct OpenRouteAction: Sendable {
     let action: @MainActor @Sendable (Route, String?) -> Void
     @MainActor
     func callAsFunction(_ route: Route, title: String? = nil) {
+        SectionPreparation.userNavigated = true
         NavigationTiming.began(route)
         action(route, title)
     }

@@ -163,10 +163,16 @@ private struct LaunchGate: View {
                 // intentionally synchronous AVKit initialization begins.
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard !Task.isCancelled else { return }
+                // Preparing the root reads the profile and library off the main
+                // thread. Start it first, and let it reach that work, so AVKit's
+                // initialization (main thread only: it builds a view controller)
+                // overlaps it instead of delaying it.
+                let preparing = Task { await HummingbirdRoot.prepared(stores: stores, profileID: selectedProfileID) }
+                await Task.yield()
                 #if os(iOS) || os(tvOS)
                 prewarmAVKit()
                 #endif
-                guard let root = await HummingbirdRoot.prepared(stores: stores, profileID: selectedProfileID) else { return }
+                guard let root = await preparing.value else { return }
                 LaunchTiming.mark(.rootPrepared)
                 preparedRoot = root
             }

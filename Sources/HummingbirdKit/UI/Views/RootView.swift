@@ -33,6 +33,7 @@ struct RootView: View {
         // An app-level item of the window, placed by the tab container's chrome.
         .browserWindowItem { DownloadsButton(model: model.downloads) }
         .browserTabControls { MobileBrowserToolbar(showingTabOverview: $showingTabOverview) }
+        .background(SectionPreparation())
         .navigationTitle(windowTitle)
         .browserWindowChrome(model: model, overviewPresented: $showingTabOverview)
         .overlay {
@@ -399,8 +400,9 @@ private struct PairedDeviceLoginSheet: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                     HStack {
-                        Button("They don’t match", role: .destructive) {
-                            Task { if let sender { try? await request.reject(sender: sender) }; onClose() }
+                        PendingButton("They don’t match", role: .destructive) {
+                            if let sender { try? await request.reject(sender: sender) }
+                            onClose()
                         }
                         Button("They match") { verified = true }
                     }
@@ -411,8 +413,9 @@ private struct PairedDeviceLoginSheet: View {
             } else if !remoteAccepted {
                 VStack(spacing: 16) {
                     ProgressView("Waiting for the TV to confirm…")
-                    Button("Cancel pairing", role: .cancel) {
-                        Task { if let sender { try? await request.reject(sender: sender) }; onClose() }
+                    PendingButton("Cancel pairing", role: .cancel) {
+                        if let sender { try? await request.reject(sender: sender) }
+                        onClose()
                     }
                 }
             } else if let savedAuth, !useFreshLogin {

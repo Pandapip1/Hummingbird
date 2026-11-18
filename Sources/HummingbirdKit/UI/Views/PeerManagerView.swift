@@ -228,11 +228,9 @@ struct SyncSettingsView: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                Button(localOnly ? "Sync with Local Devices" : "Sync Now") {
-                    Task {
-                        await app.profileAccount.sync()
-                        await reload()
-                    }
+                PendingButton(localOnly ? "Sync with Local Devices" : "Sync Now") {
+                    await app.profileAccount.sync()
+                    await reload()
                 }
             }
             Button("Sign Out", role: .destructive) {
@@ -244,11 +242,9 @@ struct SyncSettingsView: View {
                 .settingsTextEntryStyle()
                 // A handle or DID is an identifier, not prose.
                 .autocorrectionDisabled()
-            Button("Sign In with AT Protocol") {
-                Task {
-                    await app.profileAccount.signIn(identifier: accountIdentifier)
-                    await reload()
-                }
+            PendingButton("Sign In with AT Protocol") {
+                await app.profileAccount.signIn(identifier: accountIdentifier)
+                await reload()
             }
             .disabled(app.profileAccount.isSigningIn || accountIdentifier.isEmpty)
             if app.profileAccount.isSigningIn { ProgressView("Opening your account provider…") }

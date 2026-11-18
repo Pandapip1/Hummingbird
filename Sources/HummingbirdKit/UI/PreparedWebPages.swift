@@ -19,7 +19,10 @@ extension SwiftOpenUI.WebPage.Kind {
 /// store.
 @MainActor
 enum PreparedWebPages {
-    static func start() {
+    /// `defersWork` answers whether non-urgent work should wait (the app's
+    /// background-work policy); meanwhile nothing is prepared ahead of time.
+    static func start(defersWork: @escaping @MainActor () -> Bool = { false }) {
+        PreparedWebViews.shared.defersPreparation = defersWork
         SwiftOpenUI.WebPage.prepare(.webAuth)
         SwiftOpenUI.WebPage.prepare(.oauthSignIn)
     }
@@ -34,7 +37,7 @@ extension WebKit.WebPage.Kind {
 
 @MainActor
 enum PreparedWebPages {
-    static func start() {
+    static func start(defersWork: @escaping @MainActor () -> Bool = { false }) {
         WebKit.WebPage.prepare(.oauthSignIn)
     }
 }
@@ -42,6 +45,6 @@ enum PreparedWebPages {
 @MainActor
 enum PreparedWebPages {
     /// This platform has no web pages.
-    static func start() {}
+    static func start(defersWork: @escaping @MainActor () -> Bool = { false }) {}
 }
 #endif

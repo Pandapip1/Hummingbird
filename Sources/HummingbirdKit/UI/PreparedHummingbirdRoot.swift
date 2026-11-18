@@ -53,17 +53,15 @@ public struct PreparedHummingbirdRoot: View {
                                 .font(.title2.bold())
                             Text("Unlock your protected plugin credentials to finish opening this profile.")
                                 .foregroundStyle(.secondary)
-                            Button("Unlock") {
-                                Task {
-                                    do {
-                                        try await Task.detached {
-                                            try CredentialVaultManager.shared.requestUnlock()
-                                        }.value
-                                        credentialsLocked = false
-                                        unlockFailure = nil
-                                    } catch {
-                                        unlockFailure = error.localizedDescription
-                                    }
+                            PendingButton("Unlock") {
+                                do {
+                                    try await Task.detached {
+                                        try CredentialVaultManager.shared.requestUnlock()
+                                    }.value
+                                    credentialsLocked = false
+                                    unlockFailure = nil
+                                } catch {
+                                    unlockFailure = error.localizedDescription
                                 }
                             }
                             .buttonStyle(.borderedProminent)

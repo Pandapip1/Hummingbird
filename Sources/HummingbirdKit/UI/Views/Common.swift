@@ -191,22 +191,19 @@ struct RouteContent: View {
     var body: some View {
         Group {
             switch route {
-            case .home: HomeView(browserToolbar: browserToolbar)
-            case .subscriptions: SubscriptionsView(browserToolbar: browserToolbar)
+            case .home: SectionPage(section: .home, browserToolbar: browserToolbar)
+            case .subscriptions: SectionPage(section: .subscriptions, browserToolbar: browserToolbar)
             case .manageSubscriptions: ManageSubscriptionsView()
-            case .search: SearchView(browserToolbar: browserToolbar)
-            case .library: LibraryView(browserToolbar: browserToolbar)
-            case .sources: SourcesView(browserToolbar: browserToolbar)
+            case .search: SectionPage(section: .search, browserToolbar: browserToolbar)
+            case .library: SectionPage(section: .library, browserToolbar: browserToolbar)
+            case .sources: SectionPage(section: .sources, browserToolbar: browserToolbar)
             case .content(let seed):
                 VideoDetailView(url: seed.url, preview: seed.preview, player: player,
                                 shouldKeepPlaybackWhenHidden: shouldKeepPlaybackWhenHidden)
             case .channel(let seed): ChannelView(seed: seed)
             case .playlist(let seed): PlaylistView(seed: seed)
             case .plugin(let id): PluginDetailView(pluginID: id)
-            case .settings:
-                NavigationStack {
-                    AppSettingsView(browserToolbar: browserToolbar)
-                }
+            case .settings: SectionPage(section: .settings, browserToolbar: browserToolbar)
             case .syncSettings:
                 NavigationStack {
                     SyncSettingsView()
@@ -233,6 +230,81 @@ struct RouteContent: View {
             }
         }
         .background(NavigationTimingMarker(kind: route.timingKind))
+    }
+}
+
+/// The app's top-level sections, the destinations of the new-tab menu.
+enum AppSection: CaseIterable {
+    case home, subscriptions, search, library, sources, settings
+}
+
+/// A section's page. `RouteContent` shows it in a tab, and
+/// `SectionPreparation` lays the same page out off screen ahead of time.
+@MainActor
+struct SectionPage: View {
+    let section: AppSection
+    let browserToolbar: BrowserToolbarContext?
+
+    var body: some View {
+        switch section {
+        case .home: HomeView(browserToolbar: browserToolbar)
+        case .subscriptions: SubscriptionsView(browserToolbar: browserToolbar)
+        case .search: SearchView(browserToolbar: browserToolbar)
+        case .library: LibraryView(browserToolbar: browserToolbar)
+        case .sources: SourcesView(browserToolbar: browserToolbar)
+        case .settings:
+            NavigationStack {
+                AppSettingsView(browserToolbar: browserToolbar)
+            }
+        }
+    }
+}
+
+/// Makes the first opening of every section as fast as the next ones.
+///
+/// The first time a view type is drawn costs far more than later times
+/// (SwiftUI reflects over each new type), which made a section's first
+/// opening take several hundred milliseconds. After launch, while the app is
+/// otherwise idle, each section's page is laid out once off screen
+/// (`browserPageOffscreen`: never visible, no input, not in the accessibility
+/// tree, and its once-visible work, such as loading a feed, doesn't start), at
+/// background priority and one section at a time. It stops for good as soon
+/// as the user navigates anywhere.
+@MainActor
+struct SectionPreparation: View {
+    /// Set by any navigation; preparation never competes with the user.
+    static var userNavigated = false
+    /// Whether non-urgent work should wait (saving energy, running hot); then
+    /// nothing is prepared. Set from the app's background-work policy.
+    static var defersWork: @MainActor () -> Bool = { false }
+    /// How long after launch preparation starts, and the pause between sections.
+    private static let startDelay: Duration = .seconds(2)
+    private static let step: Duration = .milliseconds(300)
+
+    @State private var preparing: AppSection?
+
+    var body: some View {
+        ZStack {
+            if let preparing {
+                SectionPage(section: preparing, browserToolbar: nil)
+                    .browserPageOffscreen()
+            }
+        }
+        .task(priority: .background) { await prepareAll() }
+    }
+
+    private func prepareAll() async {
+        do {
+            try await Task.sleep(for: Self.startDelay)
+            for section in AppSection.allCases {
+                guard !Self.userNavigated, !Self.defersWork() else { break }
+                preparing = section
+                try await Task.sleep(for: Self.step)
+            }
+        } catch {
+            // Cancelled with the window.
+        }
+        preparing = nil
     }
 }
 

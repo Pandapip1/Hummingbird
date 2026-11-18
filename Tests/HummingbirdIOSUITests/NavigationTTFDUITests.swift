@@ -48,8 +48,7 @@ final class NavigationTTFDUITests: XCTestCase {
         let field = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch
             : app.textFields["Search or paste a link"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
-        field.typeText("music playlist\n")
+        type("music playlist\n", into: field, in: app)
         let channel = app.buttons.matching(identifier: "content-row.channel").firstMatch
         if channel.waitForExistence(timeout: 60) {
             channel.tap()
@@ -94,8 +93,7 @@ final class NavigationTTFDUITests: XCTestCase {
         add.tap()
         let field = app.textFields["https://…/Config.json"]
         guard field.waitForExistence(timeout: 5) else { return false }
-        field.tap()
-        field.typeText(pluginURL)
+        type(pluginURL, into: field, in: app)
         app.buttons["Continue"].tap()
         let install = app.buttons["Install"]
         let installAnyway = app.buttons["Install anyway"]
@@ -105,6 +103,23 @@ final class NavigationTTFDUITests: XCTestCase {
         return app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "YouTube")).firstMatch
             .waitForExistence(timeout: 30)
+    }
+
+    /// Types into `field` once it has keyboard focus. Under load the first tap
+    /// can land before the field is ready to take focus, so it is tapped again
+    /// until it has focus (the hardware keyboard may be attached, so the
+    /// software keyboard is no sign).
+    @MainActor
+    private func type(_ text: String, into field: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<3 {
+            field.tap()
+            let deadline = Date().addingTimeInterval(10)
+            while Date() < deadline, (field.value(forKey: "hasKeyboardFocus") as? Bool) != true {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            }
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+        }
+        field.typeText(text)
     }
 
     @MainActor

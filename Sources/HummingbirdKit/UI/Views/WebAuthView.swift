@@ -82,7 +82,7 @@ final class WebAuthSession {
         // A page prepared ahead of time, with its own new, non-persistent store.
         // Every frame stays within the sheet's own hosts. With no UI
         // delegate, WebKit opens no popups or new windows either.
-        page = SwiftOpenUI.WebPage(prepared: .webAuth, userScripts: [WKUserScript(
+        page = SwiftOpenUI.WebPage(prepared: .init(PreparedPageKind.webAuth), userScripts: [WKUserScript(
             source: Self.captureScript.replacingOccurrences(of: "__CAPTURE_CHANNEL__", with: UUID().uuidString),
             injectionTime: .atDocumentStart, forMainFrameOnly: false
         )], navigationDecider: WebAuthNavigationDecider(spec: spec))

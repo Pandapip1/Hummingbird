@@ -72,7 +72,7 @@ final class OAuthWebPageStore {
         if let page = pages[authorization.id] { return page }
         // Prepared ahead of time; its store is its own, new and non-persistent.
         let page = OAuthWebPage(
-            prepared: .oauthSignIn,
+            prepared: .init(PreparedPageKind.oauthSignIn),
             navigationDecider: OAuthNavigationDecider(authorization: authorization)
         )
         page.load(authorization.authorizationURL)

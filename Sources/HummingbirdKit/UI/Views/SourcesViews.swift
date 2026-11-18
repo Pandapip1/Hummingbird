@@ -954,15 +954,8 @@ private struct LocalNetworkApprovalsSection: View {
                     }
                 }
             }
-            Button {
-                Task { await check() }
-            } label: {
-                HStack {
-                    Text("Check local hosts")
-                    if checking { Spacer(); ProgressView() }
-                }
-            }
-            .disabled(checking)
+            PendingButton("Check local hosts") { await check() }
+                .disabled(checking)
             TextField("Host:port (as the source names it)", text: $typedHost)
             TextField("Address or range to allow (e.g. 100.101.102.103/32)", text: $typedAddress)
             Button("Approve address") { approveTyped() }

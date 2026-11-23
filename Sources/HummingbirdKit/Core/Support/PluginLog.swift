@@ -33,12 +33,6 @@ enum PluginLog {
         browserLog.error("\(String(describing: event), privacy: .public) message=\(message.description, privacy: .public)")
     }
 
-    /// WebKit ended the hidden browser's content process (memory pressure or a
-    /// crash). Only the page's own state is logged, no plugin data.
-    static func browserProcessTerminated(loaded: Bool, pendingScripts: Int, pendingCallbacks: Int) {
-        browserLog.error("content_process_terminated loaded=\(loaded, privacy: .public) pending_scripts=\(pendingScripts, privacy: .public) pending_callbacks=\(pendingCallbacks, privacy: .public)")
-    }
-
     /// An opt-in HTTP trace line (debug).
     static func httpTrace(_ line: RedactedText) {
         httpLog.debug("\(line.description, privacy: .public)")

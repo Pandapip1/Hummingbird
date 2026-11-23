@@ -353,3 +353,29 @@ struct NavigationTimingMarker: View {
         #endif
     }
 }
+
+/// How many sections `SectionPreparation` has laid out.
+@MainActor
+@Observable
+final class SectionPreparationProgress {
+    var count = 0
+}
+
+/// Debug and profiling builds: an invisible accessibility element
+/// (`sections-prepared`) whose label is how many sections have been laid out
+/// ahead of time, so UI tests can confirm preparation ran before they measure
+/// a section's first opening.
+@MainActor
+struct SectionPreparationMarker: View {
+    var body: some View {
+        #if DEBUG || HUMMINGBIRD_PROFILING
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityIdentifier("sections-prepared")
+            .accessibilityLabel(String(SectionPreparation.prepared.count))
+        #else
+        EmptyView()
+        #endif
+    }
+}

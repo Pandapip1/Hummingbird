@@ -71,7 +71,6 @@ final class AppModel {
 
     /// Opens one of the app's top-level sections as an ordinary browser tab.
     func openSection(_ route: Route, title: String) {
-        SectionPreparation.userNavigated = true
         NavigationTiming.began(route)
         openInNewTab(route, title: title)
     }

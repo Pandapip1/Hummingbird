@@ -6,18 +6,20 @@ import XCTest
 /// as the label of an invisible `ttfd.<kind>` element (`NavigationTimingMarker`);
 /// this holds each to the budget.
 ///
-/// Sections need nothing loaded. Content, channel and playlist pages need a
-/// source: the test installs the YouTube plugin into its isolated data and
-/// opens cards from Home and from a search. Those steps need the network;
-/// without it they are reported and skipped, not failed.
+/// Sections need nothing loaded; the test first checks that the app laid
+/// every section out ahead of time (`sections-prepared`), which it does right
+/// after its first frame. Content, channel and playlist pages need a source:
+/// the test serves a fixed fixture plugin from its own process over loopback
+/// (`FixturePluginServer`), so nothing depends on the network or DNS, and
+/// opens each kind of card from Home.
 final class NavigationTTFDUITests: XCTestCase {
     /// `NavigationTiming.budget` in the app.
     private let budgetMilliseconds = 200
-    private let pluginURL = "https://plugins.grayjay.app/Youtube/YoutubeConfig.json"
 
     @MainActor
     func testSectionsAppearWithinBudget() throws {
         let app = IsolatedApp.launch()
+        waitForSectionPreparation(in: app)
         for (section, kind) in [("Search", "search"), ("Library", "library"), ("Sources", "sources"),
                                 ("Subscriptions", "subscriptions"), ("Home", "home"), ("Settings", "settings")] {
             openNewTab(named: section, in: app)
@@ -27,43 +29,31 @@ final class NavigationTTFDUITests: XCTestCase {
 
     @MainActor
     func testSeededPagesAppearWithinBudget() throws {
+        let server = try FixturePluginServer.start()
+        defer { server.stop() }
         let app = IsolatedApp.launch()
         openNewTab(named: "Sources", in: app)
-        guard installYouTube(in: app) else {
-            throw XCTSkip("Could not install the YouTube plugin (no network?)")
-        }
+        XCTAssertTrue(install(server.configURL, in: app), "the fixture plugin installs")
 
-        // A video from Home.
-        openNewTab(named: "Home", in: app)
-        let video = app.buttons.matching(identifier: "content-row.video").firstMatch
-        if video.waitForExistence(timeout: 60) {
-            video.tap()
-            assertWithinBudget("content", in: app)
-        } else {
-            XCTContext.runActivity(named: "Home showed no videos; content route not measured") { _ in }
+        for (kind, route) in [("video", "content"), ("channel", "channel"), ("playlist", "playlist")] {
+            openNewTab(named: "Home", in: app)
+            let card = app.buttons.matching(identifier: "content-row.\(kind)").firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 30), "Home shows the fixture's \(kind)")
+            card.tap()
+            assertWithinBudget(route, in: app)
         }
+    }
 
-        // A channel and, when the results have one, a playlist from a search.
-        openNewTab(named: "Search", in: app)
-        let field = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch
-            : app.textFields["Search or paste a link"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        type("music playlist\n", into: field, in: app)
-        let channel = app.buttons.matching(identifier: "content-row.channel").firstMatch
-        if channel.waitForExistence(timeout: 60) {
-            channel.tap()
-            assertWithinBudget("channel", in: app)
-            app.navigationBars.buttons.firstMatch.tap()
-        } else {
-            XCTContext.runActivity(named: "The search found no channels; channel route not measured") { _ in }
+    /// Waits until the app has laid out all six sections ahead of time.
+    @MainActor
+    private func waitForSectionPreparation(in app: XCUIApplication) {
+        let marker = app.descendants(matching: .any)["sections-prepared"].firstMatch
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
+            if marker.exists, marker.label == "6" { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
-        let playlist = app.buttons.matching(identifier: "content-row.playlist").firstMatch
-        if playlist.waitForExistence(timeout: 10) {
-            playlist.tap()
-            assertWithinBudget("playlist", in: app)
-        } else {
-            XCTContext.runActivity(named: "The search found no playlists; playlist route not measured") { _ in }
-        }
+        XCTFail("the sections were not prepared ahead of time (prepared: \(marker.exists ? marker.label : "none"))")
     }
 
     @MainActor
@@ -87,13 +77,15 @@ final class NavigationTTFDUITests: XCTestCase {
     }
 
     @MainActor
-    private func installYouTube(in app: XCUIApplication) -> Bool {
+    /// Installs the plugin whose config is at `url` (unsigned fixtures ask for
+    /// "Install anyway") and waits for its row in Sources.
+    private func install(_ url: String, in app: XCUIApplication) -> Bool {
         let add = app.buttons["Add source"].firstMatch
         guard add.waitForExistence(timeout: 10) else { return false }
         add.tap()
         let field = app.textFields["https://…/Config.json"]
         guard field.waitForExistence(timeout: 5) else { return false }
-        type(pluginURL, into: field, in: app)
+        type(url, into: field, in: app)
         app.buttons["Continue"].tap()
         let install = app.buttons["Install"]
         let installAnyway = app.buttons["Install anyway"]
@@ -101,7 +93,7 @@ final class NavigationTTFDUITests: XCTestCase {
         (install.exists ? install : installAnyway).tap()
         // The installed source's row (a button whose label includes its name).
         return app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "YouTube")).firstMatch
+            .matching(NSPredicate(format: "label CONTAINS %@", "TTFD Fixture")).firstMatch
             .waitForExistence(timeout: 30)
     }
 

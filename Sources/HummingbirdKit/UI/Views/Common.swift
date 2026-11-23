@@ -264,22 +264,24 @@ struct SectionPage: View {
 ///
 /// The first time a view type is drawn costs far more than later times
 /// (SwiftUI reflects over each new type), which made a section's first
-/// opening take several hundred milliseconds. After launch, while the app is
-/// otherwise idle, each section's page is laid out once off screen
+/// opening take several hundred milliseconds. Right after the interface's first
+/// frame, each section's page is laid out once off screen
 /// (`browserPageOffscreen`: never visible, no input, not in the accessibility
 /// tree, and its once-visible work, such as loading a feed, doesn't start), at
-/// background priority and one section at a time. It stops for good as soon
-/// as the user navigates anywhere.
+/// background priority and one section per frame, so the user who taps at
+/// once is helped too. It continues after the user's first navigation (the
+/// sections not yet opened still benefit) and does nothing while the device
+/// is saving energy.
 @MainActor
 struct SectionPreparation: View {
-    /// Set by any navigation; preparation never competes with the user.
-    static var userNavigated = false
     /// Whether non-urgent work should wait (saving energy, running hot); then
     /// nothing is prepared. Set from the app's background-work policy.
     static var defersWork: @MainActor () -> Bool = { false }
-    /// How long after launch preparation starts, and the pause between sections.
-    private static let startDelay: Duration = .seconds(2)
-    private static let step: Duration = .milliseconds(300)
+    /// The pause between sections: one frame's layout each, then the main
+    /// thread is free again.
+    private static let step: Duration = .milliseconds(50)
+    /// How many sections have been laid out, for `SectionPreparationMarker`.
+    static let prepared = SectionPreparationProgress()
 
     @State private var preparing: AppSection?
 
@@ -291,15 +293,16 @@ struct SectionPreparation: View {
             }
         }
         .task(priority: .background) { await prepareAll() }
+        .background(SectionPreparationMarker())
     }
 
     private func prepareAll() async {
         do {
-            try await Task.sleep(for: Self.startDelay)
             for section in AppSection.allCases {
-                guard !Self.userNavigated, !Self.defersWork() else { break }
+                guard !Self.defersWork() else { break }
                 preparing = section
                 try await Task.sleep(for: Self.step)
+                Self.prepared.count += 1
             }
         } catch {
             // Cancelled with the window.

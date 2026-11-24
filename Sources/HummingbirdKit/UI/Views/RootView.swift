@@ -149,6 +149,8 @@ struct BrowserTabContentView: View {
                 RouteContent(
                     route: route,
                     player: app.player(forTab: tab.id),
+                    // The page's queue is its tab's, wherever the page is shown (the overview too).
+                    tab: TabContext(queue: app.queue(forTab: tab.id)),
                     browserToolbar: BrowserToolbarContext(tab: tab),
                     shouldKeepPlaybackWhenHidden: {
                         tab.current == route && app.contentTabs.contains { $0.id == tab.id }
@@ -164,19 +166,7 @@ struct BrowserTabContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The page's queue is its tab's, wherever the page is shown (the overview too).
-        .tabEnvironment(queue: app.queue(forTab: tab.id),
-                        openRoute: OpenRouteAction { route, title in tab.push(route, title: title) })
-    }
-}
-
-extension View {
-    /// Everything a page reads from the tab it is in. Every place a page is
-    /// built (a tab, and `SectionPreparation` off screen) applies this one
-    /// modifier, so a page never runs without a value its tab would give it.
-    func tabEnvironment(queue: PlaybackQueue, openRoute: OpenRouteAction) -> some View {
-        environment(\.openRoute, openRoute)
-            .environment(queue)
+        .environment(\.openRoute, OpenRouteAction { route, title in tab.push(route, title: title) })
     }
 }
 

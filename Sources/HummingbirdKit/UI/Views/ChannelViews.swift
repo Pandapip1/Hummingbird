@@ -7,6 +7,7 @@ import SwiftOpenUI
 struct ChannelView: View {
     /// What the opener knew, drawn in the first frame while the channel loads.
     let seed: ChannelSeed
+    let tab: TabContext
     @Environment(AppModel.self) private var app
     @State private var phase: PagePhase<ChannelSeed, Loaded>
     @State private var feed: FeedModel?
@@ -21,8 +22,9 @@ struct ChannelView: View {
 
     struct Loaded { let runtime: PluginRuntime; let info: ChannelInfo }
 
-    init(seed: ChannelSeed) {
+    init(seed: ChannelSeed, tab: TabContext) {
         self.seed = seed
+        self.tab = tab
         _phase = State(wrappedValue: .seeded(seed))
     }
 
@@ -88,7 +90,7 @@ struct ChannelView: View {
                 }
 
                 if let feed {
-                    FeedGrid(feed: feed)
+                    FeedGrid(feed: feed, tab: tab)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,6 +272,7 @@ enum ChannelFeedPlan {
 struct PlaylistView: View {
     /// What the opener knew, drawn in the first frame while the playlist loads.
     let seed: PlaylistSeed
+    let tab: TabContext
     @Environment(AppModel.self) private var app
     @State private var phase: PagePhase<PlaylistSeed, Loaded>
     @State private var saving = false
@@ -277,8 +280,9 @@ struct PlaylistView: View {
 
     struct Loaded { let header: ContentItem; let feed: FeedModel }
 
-    init(seed: PlaylistSeed) {
+    init(seed: PlaylistSeed, tab: TabContext) {
         self.seed = seed
+        self.tab = tab
         _phase = State(wrappedValue: .seeded(seed))
     }
 
@@ -296,7 +300,7 @@ struct PlaylistView: View {
     }
 
     private func content(_ header: ContentItem, _ feed: FeedModel) -> some View {
-        FeedList(feed: feed, leadingIsEmpty: false) {
+        FeedList(feed: feed, tab: tab, leadingIsEmpty: false) {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(header.name).font(.title3.bold())

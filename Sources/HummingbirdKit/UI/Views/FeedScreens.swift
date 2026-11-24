@@ -9,6 +9,7 @@ import SwiftOpenUI
 struct HomeView: View {
     @Environment(AppModel.self) private var app
     let browserToolbar: BrowserToolbarContext?
+    let tab: TabContext
 
     var body: some View {
         NavigationStack {
@@ -16,7 +17,7 @@ struct HomeView: View {
                 if app.plugins.enabledPlugins.isEmpty { NoSourcesView() }
                 else {
                     // Before the first page arrives the list shows placeholder rows.
-                    FeedList(feed: app.homeFeed, emptyTitle: "Nothing to show", emptyMessage: "Your sources returned no home feed.")
+                    FeedList(feed: app.homeFeed, tab: tab, emptyTitle: "Nothing to show", emptyMessage: "Your sources returned no home feed.")
                         .refreshable { await app.loadHome(force: true) }
                 }
             }
@@ -44,16 +45,17 @@ struct SearchView: View {
     @State private var notice: String?
     @State private var pendingURL: String?
     let browserToolbar: BrowserToolbarContext?
+    let tab: TabContext
 
     var body: some View {
         NavigationStack {
             Group {
                 if app.plugins.enabledPlugins.isEmpty { NoSourcesView() }
                 else if let feed, query.trimmingCharacters(in: .whitespacesAndNewlines) == submittedQuery {
-                    FeedList(feed: feed, itemsHeader: channels.isEmpty ? nil : "Videos", leadingIsEmpty: channels.isEmpty) {
+                    FeedList(feed: feed, tab: tab, itemsHeader: channels.isEmpty ? nil : "Videos", leadingIsEmpty: channels.isEmpty) {
                         if !channels.isEmpty {
                             Section("Channels") {
-                                ForEach(channels.prefix(5)) { ContentRow(item: $0) }
+                                ForEach(channels.prefix(5)) { ContentRow(item: $0, tab: tab) }
                             }
                         }
                     } empty: {
@@ -213,6 +215,7 @@ struct SearchView: View {
 struct SubscriptionsView: View {
     @Environment(AppModel.self) private var app
     let browserToolbar: BrowserToolbarContext?
+    let tab: TabContext
 
     var body: some View {
         NavigationStack {
@@ -222,7 +225,7 @@ struct SubscriptionsView: View {
                     ContentUnavailableView("No subscriptions", systemImage: "rectangle.stack.person.crop",
                                            description: Text("Open a channel and tap Subscribe, or import subscriptions from a source you are signed in to."))
                 } else {
-                    SubscriptionFeedList(feed: feed)
+                    SubscriptionFeedList(feed: feed, tab: tab)
                 }
             }
             .navigationTitle("Subscriptions")
@@ -273,27 +276,28 @@ struct ManageSubscriptionsView: View {
 @MainActor
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
-    @Environment(PlaybackQueue.self) private var queue
+    private var queue: PlaybackQueue { tab.queue }
     @State private var newPlaylistName = ""
     @State private var showNewPlaylist = false
     @State private var showImporter = false
     @State private var importMessage: String?
     @State private var backupURL: URL?
     let browserToolbar: BrowserToolbarContext?
+    let tab: TabContext
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    NavigationLink { PlaybackQueueView() } label: {
+                    NavigationLink { PlaybackQueueView(tab: tab) } label: {
                         Label("Queue (\(queue.items.count))", systemImage: "text.line.first.and.arrowtriangle.forward")
                     }
-                    NavigationLink { WatchLaterView() } label: { Label("Watch later (\(app.library.watchLater.count))", systemImage: "clock") }
-                    NavigationLink { HistoryView() } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                    NavigationLink { WatchLaterView(tab: tab) } label: { Label("Watch later (\(app.library.watchLater.count))", systemImage: "clock") }
+                    NavigationLink { HistoryView(tab: tab) } label: { Label("History", systemImage: "clock.arrow.circlepath") }
                 }
                 Section("Playlists") {
                     ForEach(app.library.playlists) { p in
-                        NavigationLink { LocalPlaylistView(playlistID: p.id) } label: {
+                        NavigationLink { LocalPlaylistView(playlistID: p.id, tab: tab) } label: {
                             HStack { Text(p.name); Spacer(); Text("\(p.videos.count)").foregroundStyle(.secondary) }
                         }
                     }
@@ -361,8 +365,9 @@ struct LibraryView: View {
 
 @MainActor
 struct PlaybackQueueView: View {
-    /// The queue of the tab this page is in.
-    @Environment(PlaybackQueue.self) private var queue
+    /// The tab this page is in; the page shows and edits its queue.
+    let tab: TabContext
+    private var queue: PlaybackQueue { tab.queue }
     @Environment(\.openRoute) private var openRoute
 
     var body: some View {
@@ -415,9 +420,10 @@ struct PlaybackQueueView: View {
 @MainActor
 struct WatchLaterView: View {
     @Environment(AppModel.self) private var app
+    let tab: TabContext
     var body: some View {
         List {
-            ForEach(app.library.watchLater) { v in ContentRow(item: ContentItem(saved: v)) }
+            ForEach(app.library.watchLater) { v in ContentRow(item: ContentItem(saved: v), tab: tab) }
                 .onDelete { app.library.removeWatchLater(at: $0) }
                 .onMove { app.library.moveWatchLater(from: $0, to: $1) }
         }
@@ -431,11 +437,12 @@ struct WatchLaterView: View {
 @MainActor
 struct HistoryView: View {
     @Environment(AppModel.self) private var app
+    let tab: TabContext
     var body: some View {
         List {
             ForEach(app.library.history) { h in
                 VStack(alignment: .leading, spacing: 2) {
-                    ContentRow(item: ContentItem(saved: h.video))
+                    ContentRow(item: ContentItem(saved: h.video), tab: tab)
                     Text("Watched \(Fmt.relative(h.date))" + (h.position > 1 ? " · stopped at \(Fmt.duration(Int(h.position)))" : ""))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
@@ -456,11 +463,12 @@ struct HistoryView: View {
 struct LocalPlaylistView: View {
     @Environment(AppModel.self) private var app
     let playlistID: UUID
+    let tab: TabContext
 
     var body: some View {
         let playlist = app.library.playlists.first { $0.id == playlistID }
         List {
-            ForEach(playlist?.videos ?? []) { v in ContentRow(item: ContentItem(saved: v)) }
+            ForEach(playlist?.videos ?? []) { v in ContentRow(item: ContentItem(saved: v), tab: tab) }
                 .onDelete { app.library.removeVideos(at: $0, from: playlistID) }
                 .onMove { app.library.moveVideos(from: $0, to: $1, in: playlistID) }
         }

@@ -8,9 +8,10 @@ struct VideoDetailView: View {
     let shouldKeepPlaybackWhenHidden: () -> Bool
 
     @Environment(AppModel.self) private var app
-    /// The queue of the tab this page is in: playback advances through it even
-    /// while another tab is in front (background audio, Picture in Picture).
-    @Environment(PlaybackQueue.self) private var queue
+    /// The tab this page is in. Playback advances through its queue even while
+    /// another tab is in front (background audio, Picture in Picture).
+    let tabContext: TabContext
+    private var queue: PlaybackQueue { tabContext.queue }
     @State private var player: PlayerModel
     @State private var state: LoadState = .loading
     @State private var tab: DetailTab = .about
@@ -18,9 +19,10 @@ struct VideoDetailView: View {
     @State private var activeURL: String
     @State private var activePreview: ContentItem?
 
-    init(url: String, preview: ContentItem?, player: PlayerModel,
+    init(url: String, preview: ContentItem?, player: PlayerModel, tab tabContext: TabContext,
          shouldKeepPlaybackWhenHidden: @escaping () -> Bool) {
         self.url = url
+        self.tabContext = tabContext
         self.preview = preview
         self.shouldKeepPlaybackWhenHidden = shouldKeepPlaybackWhenHidden
         _player = State(wrappedValue: player)
@@ -39,7 +41,7 @@ struct VideoDetailView: View {
                     // The page appears at once from what the tapped item already
                     // says; the plugin's details (often 10 s or more) fill the rest.
                     if let item = pendingVideoItem {
-                        VideoBody(item: item, loaded: nil, failure: failureMessage, retry: retry, player: player, tab: $tab,
+                        VideoBody(item: item, loaded: nil, failure: failureMessage, retry: retry, player: player, tabContext: tabContext, tab: $tab,
                                   showPlaylistPicker: $showPlaylistPicker,
                                   playerWidth: geometry.size.width,
                                   playerHeight: PlayerLayout.height(width: geometry.size.width, viewportHeight: geometry.size.height))
@@ -50,7 +52,7 @@ struct VideoDetailView: View {
                     }
                 case .video(let rt, let d):
                     VideoBody(item: d.item, loaded: VideoBody.Loaded(runtime: rt, details: d), failure: nil, retry: retry,
-                              player: player, tab: $tab,
+                              player: player, tabContext: tabContext, tab: $tab,
                               showPlaylistPicker: $showPlaylistPicker,
                               playerWidth: geometry.size.width,
                               playerHeight: PlayerLayout.height(width: geometry.size.width, viewportHeight: geometry.size.height))
@@ -168,6 +170,8 @@ private struct VideoBody: View {
     let failure: String?
     let retry: () -> Void
     let player: PlayerModel
+    /// The tab this page is in, for the rows it shows.
+    let tabContext: TabContext
     @Binding var tab: VideoDetailView.DetailTab
     @Binding var showPlaylistPicker: Bool
     let playerWidth: CGFloat
@@ -234,7 +238,7 @@ private struct VideoBody: View {
                 case .comments:
                     CommentsSection(runtime: loaded.runtime, details: loaded.details)
                 case .related:
-                    RelatedSection(runtime: loaded.runtime, details: loaded.details)
+                    RelatedSection(runtime: loaded.runtime, details: loaded.details, tabContext: tabContext)
                 }
             } else if let failure {
                 // The details failed: say so where they would be, with a retry.
@@ -558,6 +562,7 @@ private struct CommentRow: View {
 private struct RelatedSection: View {
     let runtime: PluginRuntime
     let details: VideoDetails
+    let tabContext: TabContext
     @Environment(AppModel.self) private var app
     @State private var items: [ContentItem] = []
     @State private var loading = true
@@ -569,7 +574,7 @@ private struct RelatedSection: View {
                 SourceFailureRow(failure: failure, isRetrying: loading) { Task { await load() } }
                     .padding(.horizontal)
             }
-            ForEach(items) { ContentRow(item: $0).padding(.horizontal) }
+            ForEach(items) { ContentRow(item: $0, tab: tabContext).padding(.horizontal) }
             if loading && failure == nil { ProgressView().frame(maxWidth: .infinity) }
             if !loading && items.isEmpty && failure == nil {
                 Text("No related videos").foregroundStyle(.secondary).padding(.horizontal)

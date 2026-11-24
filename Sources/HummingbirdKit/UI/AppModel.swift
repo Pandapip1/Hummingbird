@@ -165,8 +165,8 @@ final class AppModel {
     }
 
     /// The playback queue of tab `id`: every tab has its own, saved with it.
-    /// Pages reach their tab's queue through the environment
-    /// (`@Environment(PlaybackQueue.self)`, set by `BrowserTabContentView`).
+    /// Pages receive it in their initialisers, in the tab's `TabContext`
+    /// (built by `BrowserTabContentView`), so no page can miss it.
     func queue(forTab id: BrowserTab.ID) -> PlaybackQueue {
         if let queue = tabQueues[id] { return queue }
         let queue = makeQueue(restored: nil)

@@ -78,7 +78,8 @@ final class NavigationTTFDUITests: XCTestCase {
             XCTFail("No time to first display recorded for \(kind)", file: file, line: line)
             return
         }
-        XCTContext.runActivity(named: "ttfd \(kind) \(milliseconds) ms") { _ in }
+        let split = marker.value as? String ?? ""
+        XCTContext.runActivity(named: "ttfd \(kind) \(milliseconds) ms (\(split))") { _ in }
         XCTAssertLessThanOrEqual(milliseconds, budgetMilliseconds, "\(kind) took \(milliseconds) ms to appear",
                                  file: file, line: line)
     }

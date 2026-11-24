@@ -21,6 +21,18 @@ enum NavigationTiming {
         var nextMainTurn: ContinuousClock.Instant?
     }
 
+    /// One navigation's time to first display, with the points it passed on
+    /// the way, in milliseconds from the tap (-1 where a point was not seen).
+    struct Measurement: Sendable {
+        /// Until the frame was on screen: the time to first display.
+        let milliseconds: Int
+        /// Until SwiftUI reported the page appearing.
+        let onAppear: Int
+        /// Until the main queue's next turn after that, the end point used
+        /// before the frame on screen was.
+        let nextMainTurn: Int
+    }
+
     private static let pending = Mutex<[String: Pending]>([:])
 
     /// A navigation to `route` was requested.
@@ -47,9 +59,9 @@ enum NavigationTiming {
     }
 
     /// The destination for `route` is on screen. Returns its time to first
-    /// display in milliseconds, or nil if no navigation to it was pending.
+    /// display, or nil if no navigation to it was pending.
     @discardableResult
-    static func appeared(_ route: Route) -> Int? {
+    static func appeared(_ route: Route) -> Measurement? {
         let kind = route.timingKind
         guard let started = pending.withLock({ $0.removeValue(forKey: kind) }) else { return nil }
         let elapsed = ContinuousClock.now - started.start
@@ -63,7 +75,7 @@ enum NavigationTiming {
         } else {
             Logger.performance.notice("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) on-appear=\(reached, privacy: .public) next-turn=\(turn, privacy: .public)")
         }
-        return milliseconds
+        return Measurement(milliseconds: milliseconds, onAppear: reached, nextMainTurn: turn)
     }
 
     private static func milliseconds(_ duration: Duration) -> Int {

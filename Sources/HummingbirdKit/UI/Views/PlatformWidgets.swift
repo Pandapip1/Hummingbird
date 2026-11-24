@@ -327,19 +327,25 @@ struct PageInstanceMarker: View {
 @Observable
 final class NavigationTimingRecord {
     static let shared = NavigationTimingRecord()
-    private(set) var milliseconds: [String: Int] = [:]
+    private(set) var measurements: [String: NavigationTiming.Measurement] = [:]
 
-    func record(_ route: Route, milliseconds value: Int) {
-        milliseconds[route.timingKind] = value
+    func record(_ route: Route, _ measurement: NavigationTiming.Measurement) {
+        measurements[route.timingKind] = measurement
     }
 }
 
 /// Debug and profiling builds: an invisible accessibility element (`ttfd.<route kind>`)
 /// whose label is that kind of page's latest time to first display in
 /// milliseconds, so UI tests can hold every route to `NavigationTiming.budget`.
+/// Its value says when the page appeared and the main queue's next turn after
+/// that (`on-appear=… next-turn=…`), to show where the time went.
 @MainActor
 struct NavigationTimingMarker: View {
     let kind: String
+
+    #if DEBUG || HUMMINGBIRD_PROFILING
+    private var measurement: NavigationTiming.Measurement? { NavigationTimingRecord.shared.measurements[kind] }
+    #endif
 
     var body: some View {
         #if DEBUG || HUMMINGBIRD_PROFILING
@@ -347,7 +353,8 @@ struct NavigationTimingMarker: View {
             .frame(width: 1, height: 1)
             .accessibilityElement()
             .accessibilityIdentifier("ttfd.\(kind)")
-            .accessibilityLabel(NavigationTimingRecord.shared.milliseconds[kind].map(String.init) ?? "")
+            .accessibilityLabel(measurement.map { String($0.milliseconds) } ?? "")
+            .accessibilityValue(measurement.map { "on-appear=\($0.onAppear) next-turn=\($0.nextMainTurn)" } ?? "")
         #else
         EmptyView()
         #endif

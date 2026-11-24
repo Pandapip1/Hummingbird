@@ -238,8 +238,8 @@ struct RouteContent: View {
             NavigationTiming.appearing(route)
             DispatchQueue.main.async { MainActor.assumeIsolated { NavigationTiming.nextMainTurn(route) } }
             FramePresentation.afterNextFrame {
-                guard let milliseconds = NavigationTiming.appeared(route) else { return }
-                NavigationTimingRecord.shared.record(route, milliseconds: milliseconds)
+                guard let measurement = NavigationTiming.appeared(route) else { return }
+                NavigationTimingRecord.shared.record(route, measurement)
             }
         }
         .background(NavigationTimingMarker(kind: route.timingKind))

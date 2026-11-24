@@ -63,6 +63,8 @@ extension Route {
         case .plugin: "plugin"
         case .settings: "settings"
         case .syncSettings: "syncSettings"
+        case .parentalControls: "parentalControls"
+        case .discoverSources: "discoverSources"
         case .oauthAuthorization: "oauthAuthorization"
         }
     }

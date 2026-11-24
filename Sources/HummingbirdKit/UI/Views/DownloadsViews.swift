@@ -158,7 +158,7 @@ private struct DownloadsList: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(model.items) { item in
                         DownloadRow(item: item, isPending: model.pending.contains(item.id), model: model) {
-                            app.openInNewTab(.content(item.info.contentURL), title: item.info.title)
+                            app.openInNewTab(.content(ContentSeed(url: item.info.contentURL)), title: item.info.title)
                             dismiss()
                         }
                         Divider()

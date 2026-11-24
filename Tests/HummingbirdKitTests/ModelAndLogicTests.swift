@@ -27,9 +27,9 @@ final class ModelAndLogicTests: XCTestCase {
         XCTAssertEqual(home.current, .home)
         XCTAssertEqual(home.title, "Home")
 
-        model.openInNewTab(.content("first"), title: "First")
+        model.openInNewTab(.content(ContentSeed(url: "first")), title: "First")
         let first = model.activeTab
-        model.openInNewTab(.content("second"), title: "Second")
+        model.openInNewTab(.content(ContentSeed(url: "second")), title: "Second")
         let second = model.activeTab
         XCTAssertEqual(model.contentTabs.map(\.id), [home.id, first.id, second.id])
 
@@ -224,7 +224,7 @@ final class ModelAndLogicTests: XCTestCase {
         await fulfillment(of: [encoded], timeout: 1)
         await storage.flush()
 
-        let restored: [String: Int]? = storage.load([String: Int].self, name: "ordered")
+        let restored: [String: Int]? = await storage.load([String: Int].self, name: "ordered")
         XCTAssertEqual(restored?["number"], 2)
     }
 

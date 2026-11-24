@@ -126,7 +126,7 @@ final class ParentalApprovals {
     private func load() async -> Bool {
         while !loaded, !Task.isCancelled {
             let task = loading ?? Task.detached(priority: .userInitiated) { [storage, storageName] in
-                storage.read(Stored.self, name: storageName)
+                await storage.read(Stored.self, name: storageName)
             }
             loading = task
             let read = await task.value

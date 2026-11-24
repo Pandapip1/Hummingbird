@@ -141,9 +141,10 @@ struct CuratedSourceUpdater: Sendable {
     /// The app's configuration. No key is configured yet, so updates are off.
     static let configured: (url: URL, publicKey: Curve25519.Signing.PublicKey)? = nil
 
-    /// Re-applies the last accepted update, if it still verifies.
-    func restore(into database: CuratedSourceDatabase) {
-        guard case .value(let stored) = storage.read(Stored.self, name: storageName) else { return }
+    /// Re-applies the last accepted update, if it still verifies. Reads storage
+    /// off the caller's actor.
+    func restore(into database: CuratedSourceDatabase) async {
+        guard case .value(let stored) = await storage.read(Stored.self, name: storageName) else { return }
         _ = try? database.applyUpdate(body: stored.body, signature: stored.signature, publicKey: publicKey)
     }
 

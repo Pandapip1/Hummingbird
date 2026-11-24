@@ -78,7 +78,8 @@ final class TabPlaybackQueueTests: XCTestCase {
         XCTAssertEqual(migrated.queue(forTab: active).items.map(\.name), ["kept"])
         XCTAssertEqual(migrated.queue(forTab: active).repeatMode, .one)
         await stores.storage.flush()
-        XCTAssertNil(stores.storage.load(PersistedPlaybackQueue.self, name: legacyName), "the old store is gone")
+        let oldStore = await stores.storage.load(PersistedPlaybackQueue.self, name: legacyName)
+        XCTAssertNil(oldStore, "the old store is gone")
 
         migrated.openInNewTab(.home, title: "Home")
         let again = await relaunch(stores, profile: profile)

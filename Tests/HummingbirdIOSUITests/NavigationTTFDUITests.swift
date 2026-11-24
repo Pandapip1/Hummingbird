@@ -28,9 +28,13 @@ final class NavigationTTFDUITests: XCTestCase {
     }
 
     @MainActor
-    func testSeededPagesAppearWithinBudget() throws {
+    func testSeededPagesAppearWithinBudget() async throws {
         let server = try FixturePluginServer.start()
         defer { server.stop() }
+        // The fixture must be reachable before the app is asked to install it,
+        // so an unreachable server fails here, plainly, not as a missing button.
+        let (config, _) = try await URLSession.shared.data(from: try XCTUnwrap(URL(string: server.configURL)))
+        XCTAssertTrue(String(decoding: config, as: UTF8.self).contains("TTFD Fixture"), "the fixture server answers")
         let app = IsolatedApp.launch()
         openNewTab(named: "Sources", in: app)
         XCTAssertTrue(install(server.configURL, in: app), "the fixture plugin installs")

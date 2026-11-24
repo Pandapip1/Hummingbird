@@ -255,13 +255,13 @@ final class SourceAccessPolicyTests: XCTestCase {
         let updater = CuratedSourceUpdater(listURL: URL(string: "https://example.com/list.json")!,
                                            publicKey: key.publicKey, storage: storage)
         let database = CuratedSourceDatabase(list: CuratedSourceList(format: 1, version: 1, generatedAt: "", entries: []))
-        updater.restore(into: database)
+        await updater.restore(into: database)
         XCTAssertEqual(database.list.version, 7)
 
         let wrongKey = CuratedSourceUpdater(listURL: updater.listURL, publicKey: Curve25519.Signing.PrivateKey().publicKey,
                                             storage: storage)
         let untouched = CuratedSourceDatabase(list: CuratedSourceList(format: 1, version: 1, generatedAt: "", entries: []))
-        wrongKey.restore(into: untouched)
+        await wrongKey.restore(into: untouched)
         XCTAssertEqual(untouched.list.version, 1)
     }
 

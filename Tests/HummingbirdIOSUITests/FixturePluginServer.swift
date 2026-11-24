@@ -13,8 +13,9 @@ final class FixturePluginServer {
     /// Starts listening on a free loopback port and waits until it is ready.
     static func start() throws -> FixturePluginServer {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
-        let listener = try NWListener(using: parameters)
+        parameters.requiredInterfaceType = .loopback
+        parameters.allowLocalEndpointReuse = true
+        let listener = try NWListener(using: parameters, on: .any)
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { state in
             if case .ready = state { ready.signal() }

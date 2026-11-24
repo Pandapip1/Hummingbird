@@ -16,6 +16,9 @@ enum NavigationTiming {
         let interval: OSSignpostIntervalState
         /// When SwiftUI reported the destination appearing, before its frame is drawn.
         var onAppear: ContinuousClock.Instant?
+        /// The main queue's next turn after that, the end point used before the
+        /// frame on screen was: kept to show how far that was off.
+        var nextMainTurn: ContinuousClock.Instant?
     }
 
     private static let pending = Mutex<[String: Pending]>([:])
@@ -37,7 +40,13 @@ enum NavigationTiming {
         pending.withLock { $0[route.timingKind]?.onAppear = now }
     }
 
-    /// The destination for `route` has been drawn. Returns its time to first
+    /// The main queue's next turn after the destination appeared.
+    static func nextMainTurn(_ route: Route) {
+        let now = ContinuousClock.now
+        pending.withLock { $0[route.timingKind]?.nextMainTurn = now }
+    }
+
+    /// The destination for `route` is on screen. Returns its time to first
     /// display in milliseconds, or nil if no navigation to it was pending.
     @discardableResult
     static func appeared(_ route: Route) -> Int? {
@@ -46,12 +55,13 @@ enum NavigationTiming {
         let elapsed = ContinuousClock.now - started.start
         let milliseconds = Self.milliseconds(elapsed)
         let reached = started.onAppear.map { Self.milliseconds($0 - started.start) } ?? -1
+        let turn = started.nextMainTurn.map { Self.milliseconds($0 - started.start) } ?? -1
         let overBudget = elapsed > budget
         OSSignposter.performance.endInterval("Navigate", started.interval, "ms=\(milliseconds)\(overBudget ? " over-budget" : "")")
         if overBudget {
-            Logger.performance.error("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) on-appear=\(reached, privacy: .public) over-budget")
+            Logger.performance.error("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) on-appear=\(reached, privacy: .public) next-turn=\(turn, privacy: .public) over-budget")
         } else {
-            Logger.performance.notice("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) on-appear=\(reached, privacy: .public)")
+            Logger.performance.notice("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) on-appear=\(reached, privacy: .public) next-turn=\(turn, privacy: .public)")
         }
         return milliseconds
     }

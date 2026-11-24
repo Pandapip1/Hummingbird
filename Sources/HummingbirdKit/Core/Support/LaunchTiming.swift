@@ -13,13 +13,13 @@ public enum LaunchTiming {
         /// The app's own code has started (`App.init`): what comes before is
         /// loading and linking.
         case appStarted = "app_started"
-        /// The splash's first frame has been committed.
+        /// The splash's first frame is on screen.
         case splashVisible = "splash_visible"
         /// Stores opened and the credential store probed, off the main thread.
         case storesOpened = "stores_opened"
         /// Persisted state loaded and the profile opened; the model can be made.
         case rootPrepared = "root_prepared"
-        /// The main interface's first frame has been committed.
+        /// The main interface's first frame is on screen.
         case interfaceVisible = "interface_visible"
     }
 

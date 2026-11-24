@@ -232,15 +232,14 @@ struct RouteContent: View {
             case .oauthAuthorization(let id): OAuthAuthorizationView(id: id)
             }
         }
-        // The destination's first frame: the end of its time to first display.
+        // The destination's first frame on screen: the end of its time to first display.
         .onAppear {
             let route = route
             NavigationTiming.appearing(route)
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { MainActor.assumeIsolated { NavigationTiming.nextMainTurn(route) } }
+            FramePresentation.afterNextFrame {
                 guard let milliseconds = NavigationTiming.appeared(route) else { return }
-                MainActor.assumeIsolated {
-                    NavigationTimingRecord.shared.record(route, milliseconds: milliseconds)
-                }
+                NavigationTimingRecord.shared.record(route, milliseconds: milliseconds)
             }
         }
         .background(NavigationTimingMarker(kind: route.timingKind))

@@ -107,7 +107,7 @@ private struct LaunchGate: View {
                     #endif
                 }
             )
-            .onAppear { DispatchQueue.main.async { LaunchTiming.mark(.interfaceVisible) } }
+            .onAppear { FramePresentation.afterNextFrame { LaunchTiming.mark(.interfaceVisible) } }
         } else {
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -135,7 +135,7 @@ private struct LaunchGate: View {
                 }
                 .foregroundStyle(.white)
             }
-            .onAppear { DispatchQueue.main.async { LaunchTiming.mark(.splashVisible) } }
+            .onAppear { FramePresentation.afterNextFrame { LaunchTiming.mark(.splashVisible) } }
             .task(id: "\(stores != nil):\(awaitingStorageDecision):\(credentialsLocked):\(selectedProfileID?.uuidString ?? "default")") {
                 guard let stores else {
                     let protectedData = SystemProtectedData()

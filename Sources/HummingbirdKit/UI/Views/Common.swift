@@ -235,6 +235,7 @@ struct RouteContent: View {
         // The destination's first frame: the end of its time to first display.
         .onAppear {
             let route = route
+            NavigationTiming.appearing(route)
             DispatchQueue.main.async {
                 guard let milliseconds = NavigationTiming.appeared(route) else { return }
                 MainActor.assumeIsolated {

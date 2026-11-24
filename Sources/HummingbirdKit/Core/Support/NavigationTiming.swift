@@ -14,6 +14,8 @@ enum NavigationTiming {
     private struct Pending: Sendable {
         let start: ContinuousClock.Instant
         let interval: OSSignpostIntervalState
+        /// When SwiftUI reported the destination appearing, before its frame is drawn.
+        var onAppear: ContinuousClock.Instant?
     }
 
     private static let pending = Mutex<[String: Pending]>([:])
@@ -27,6 +29,14 @@ enum NavigationTiming {
         if let replaced { signposter.endInterval("Navigate", replaced.interval, "superseded") }
     }
 
+    /// SwiftUI reported the destination for `route` appearing; its first frame
+    /// follows. Splits the time to first display into reaching the page and
+    /// drawing it.
+    static func appearing(_ route: Route) {
+        let now = ContinuousClock.now
+        pending.withLock { $0[route.timingKind]?.onAppear = now }
+    }
+
     /// The destination for `route` has been drawn. Returns its time to first
     /// display in milliseconds, or nil if no navigation to it was pending.
     @discardableResult
@@ -34,16 +44,20 @@ enum NavigationTiming {
         let kind = route.timingKind
         guard let started = pending.withLock({ $0.removeValue(forKey: kind) }) else { return nil }
         let elapsed = ContinuousClock.now - started.start
-        let milliseconds = Int((Double(elapsed.components.seconds) * 1_000
-            + Double(elapsed.components.attoseconds) / 1e15).rounded())
+        let milliseconds = Self.milliseconds(elapsed)
+        let reached = started.onAppear.map { Self.milliseconds($0 - started.start) } ?? -1
         let overBudget = elapsed > budget
         OSSignposter.performance.endInterval("Navigate", started.interval, "ms=\(milliseconds)\(overBudget ? " over-budget" : "")")
         if overBudget {
-            Logger.performance.error("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) over-budget")
+            Logger.performance.error("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) on-appear=\(reached, privacy: .public) over-budget")
         } else {
-            Logger.performance.notice("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public)")
+            Logger.performance.notice("ttfd route=\(kind, privacy: .public) ms=\(milliseconds, privacy: .public) on-appear=\(reached, privacy: .public)")
         }
         return milliseconds
+    }
+
+    private static func milliseconds(_ duration: Duration) -> Int {
+        Int((Double(duration.components.seconds) * 1_000 + Double(duration.components.attoseconds) / 1e15).rounded())
     }
 }
 

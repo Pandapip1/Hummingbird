@@ -284,11 +284,15 @@ struct SectionPreparation: View {
     static let prepared = SectionPreparationProgress()
 
     @State private var preparing: AppSection?
+    /// The queue the prepared pages read, as their tab would give them one. Never
+    /// shown and never played from: the pages are off screen and take no input.
+    @State private var queue = PlaybackQueue()
 
     var body: some View {
         ZStack {
             if let preparing {
                 SectionPage(section: preparing, browserToolbar: nil)
+                    .tabEnvironment(queue: queue, openRoute: OpenRouteAction { _, _ in })
                     .browserPageOffscreen()
             }
         }

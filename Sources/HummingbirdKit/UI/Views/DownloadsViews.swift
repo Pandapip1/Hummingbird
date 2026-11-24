@@ -145,7 +145,7 @@ private struct DownloadsList: View {
                 if model.isClearing {
                     ProgressView()
                 } else {
-                    Button("Clear") { Task { await model.clearFinished() } }
+                    PendingButton("Clear") { await model.clearFinished() }
                         .disabled(!model.items.contains { $0.state == .complete || $0.state == .stopped })
                 }
             }
@@ -205,22 +205,22 @@ private struct DownloadRow: View {
             HStack(spacing: 6) {
                 switch item.state {
                 case .downloading, .waitingForNetwork:
-                    Button { Task { await model.setPaused(true, item) } } label: {
+                    PendingButton { await model.setPaused(true, item) } label: {
                         Image(systemName: "pause.circle").accessibilityLabel("Pause")
                     }
-                    Button { Task { await model.stopDownload(item) } } label: {
+                    PendingButton { await model.stopDownload(item) } label: {
                         Image(systemName: "xmark.circle").accessibilityLabel("Stop")
                     }
                     .disabled(item.isPlaying)
                 case .paused:
-                    Button { Task { await model.setPaused(false, item) } } label: {
+                    PendingButton { await model.setPaused(false, item) } label: {
                         Image(systemName: "play.circle").accessibilityLabel("Resume")
                     }
                 case .pausedSavingEnergy:
-                    Button("Download anyway") { Task { await model.downloadAnyway(item) } }
+                    PendingButton("Download anyway") { await model.downloadAnyway(item) }
                         .font(.caption)
                 case .complete, .stopped:
-                    Button { Task { await model.remove(item) } } label: {
+                    PendingButton { await model.remove(item) } label: {
                         Image(systemName: "trash").accessibilityLabel("Remove download")
                     }
                     .disabled(item.isPlaying)

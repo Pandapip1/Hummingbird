@@ -114,8 +114,8 @@ struct ParentalControlsView: View {
                         HStack {
                             Text(app.plugins.plugin(id)?.config.name ?? id)
                             Spacer()
-                            Button("Withdraw", role: .destructive) {
-                                Task { await policy.approvals.withdraw(id) }
+                            PendingButton("Withdraw", role: .destructive) {
+                                await policy.approvals.withdraw(id)
                             }
                         }
                     }

@@ -866,13 +866,11 @@ struct MediaCacheUsageRows: View {
             usage = await cache.usage()
             working = false
         }
-        Button("Clear videos that are not playing") {
-            Task {
-                working = true
-                await cache.clearUnused()
-                usage = await cache.usage()
-                working = false
-            }
+        PendingButton("Clear videos that are not playing") {
+            working = true
+            await cache.clearUnused()
+            usage = await cache.usage()
+            working = false
         }
         .disabled(working || usage == nil || usage == 0)
     }

@@ -10,6 +10,9 @@ import Synchronization
 ///     log show --last 10m --predicate 'subsystem == "com.eightybps.hummingbird" AND eventMessage BEGINSWITH "launch_"'
 public enum LaunchTiming {
     public enum Milestone: String, Sendable {
+        /// The app's own code has started (`App.init`): what comes before is
+        /// loading and linking.
+        case appStarted = "app_started"
         /// The splash's first frame has been committed.
         case splashVisible = "splash_visible"
         /// Stores opened and the credential store probed, off the main thread.

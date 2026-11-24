@@ -8,6 +8,7 @@ import AVKit
 @main
 struct HummingbirdApp: App {
     init() {
+        LaunchTiming.mark(.appStarted)
         // How runaway plugin scripts are stopped: the strongest this build and platform allow
         // (DirectDistribution.swift, PluginExecutionLimits). Cheap: no process starts until a plugin runs.
         PluginExecutionSetup.install()

@@ -63,6 +63,9 @@ final class NavigationTTFDUITests: XCTestCase {
     @MainActor
     private func assertWithinBudget(_ kind: String, in app: XCUIApplication,
                                     file: StaticString = #filePath, line: UInt = #line) {
+        // Accessibility queries run on the app's main thread, so asking while the
+        // page is built would slow the frame being timed. The marker keeps the time.
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
         let marker = app.descendants(matching: .any)["ttfd.\(kind)"].firstMatch
         let deadline = Date().addingTimeInterval(20)
         var label = ""

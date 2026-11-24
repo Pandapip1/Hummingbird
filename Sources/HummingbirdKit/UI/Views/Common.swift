@@ -236,6 +236,17 @@ struct RouteContent: View {
 /// The app's top-level sections, the destinations of the new-tab menu.
 enum AppSection: CaseIterable {
     case home, subscriptions, search, library, sources, settings
+
+    var title: String {
+        switch self {
+        case .home: "Home"
+        case .subscriptions: "Subscriptions"
+        case .search: "Search"
+        case .library: "Library"
+        case .sources: "Sources"
+        case .settings: "Settings"
+        }
+    }
 }
 
 /// A section's page. `RouteContent` shows it in a tab, and
@@ -244,8 +255,30 @@ enum AppSection: CaseIterable {
 struct SectionPage: View {
     let section: AppSection
     let browserToolbar: BrowserToolbarContext?
+    /// The section's own content has been built. Until then its first frame is
+    /// a light skeleton (the title and placeholder rows): building a section
+    /// (its navigation stack, list or form, and rows) costs hundreds of
+    /// milliseconds per new tab, which the first frame must not wait for.
+    /// Tabs stay mounted, so this happens once per tab.
+    @State private var built = false
 
+    @ViewBuilder
     var body: some View {
+        if built {
+            content
+        } else {
+            SectionSkeleton(title: section.title)
+                .onAppear {
+                    // After the skeleton's frame has been committed.
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { built = true }
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch section {
         case .home: HomeView(browserToolbar: browserToolbar)
         case .subscriptions: SubscriptionsView(browserToolbar: browserToolbar)
@@ -340,5 +373,31 @@ struct SectionLoadingPlaceholder: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
+    }
+}
+
+/// A section's first frame: its title and placeholder rows, drawn at once
+/// while the section's own content is built.
+@MainActor
+struct SectionSkeleton: View {
+    let title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(.largeTitle.bold())
+            ForEach(0..<6, id: \.self) { _ in
+                HStack(spacing: 12) {
+                    LoadingPlaceholder(width: 120, height: 68, cornerRadius: 8)
+                    VStack(alignment: .leading, spacing: 6) {
+                        LoadingPlaceholder(height: 14)
+                        LoadingPlaceholder(width: 140, height: 12)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityLabel("Loading \(title)")
     }
 }

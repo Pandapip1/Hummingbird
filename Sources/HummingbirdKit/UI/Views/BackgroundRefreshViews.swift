@@ -11,23 +11,17 @@ import SwiftOpenUI
 struct NewVideoNotificationButton: View {
     let channelURL: String
     @Environment(AppModel.self) private var app
-    @State private var asking = false
     @State private var refusal: String?
 
     var body: some View {
         let on = app.library.notifiesOnNewVideos(channelURL)
         VStack(alignment: .trailing, spacing: 4) {
-            Button {
-                Task { await toggle(on: !on) }
+            PendingButton {
+                await toggle(on: !on)
             } label: {
-                if asking {
-                    ProgressView()
-                } else {
-                    Image(systemName: on ? "bell.fill" : "bell")
-                }
+                Image(systemName: on ? "bell.fill" : "bell")
             }
             .buttonStyle(.bordered)
-            .disabled(asking)
             .accessibilityLabel(on ? "Stop notifying about new videos" : "Notify about new videos")
             if let refusal {
                 Text(refusal).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
@@ -41,8 +35,6 @@ struct NewVideoNotificationButton: View {
             app.library.setNotifyOnNewVideos(false, channelURL: channelURL)
             return
         }
-        asking = true
-        defer { asking = false }
         let center = LocalNotifications.center
         var authorization = await center.authorization()
         if authorization == .notDetermined { authorization = await center.requestAuthorization() }
@@ -113,11 +105,19 @@ struct SyncedCacheSection: View {
             working = false
         }
         .confirmationDialog("Clear the synced cache on this device?", isPresented: $confirmingClear) {
-            Button("Clear synced cache", role: .destructive) { Task { await clear() } }
+            Button("Clear synced cache", role: .destructive) { startClearing() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Channels and videos load from your other devices or their sources again. Your history, library and settings aren’t affected, and your other devices keep their copies.")
         }
+    }
+
+    /// Marks the clear as running at once (the button disables and the usage
+    /// shows a spinner), then clears off the main thread.
+    private func startClearing() {
+        guard !working else { return }
+        working = true
+        Task { await clear() }
     }
 
     private func clear() async {

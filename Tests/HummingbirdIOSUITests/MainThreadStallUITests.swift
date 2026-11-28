@@ -20,7 +20,7 @@ final class MainThreadStallUITests: XCTestCase {
             throw XCTSkip("Set TEST_RUNNER_HUMMINGBIRD_UI_TEST_DATA_ROOT to an isolated data directory.")
         }
         let app = IsolatedApp.make(dataRoot: root)
-        app.launch()
+        IsolatedApp.start(app)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
 
         // Sources: install a plugin, then pull to refresh a few times.
@@ -72,7 +72,7 @@ final class MainThreadStallUITests: XCTestCase {
             throw XCTSkip("Set TEST_RUNNER_HUMMINGBIRD_UI_TEST_DATA_ROOT to an isolated data directory.")
         }
         let app = IsolatedApp.make(dataRoot: root)
-        app.launch()
+        IsolatedApp.start(app)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
         openNewTab(named: "Sources", in: app)
         installYouTubeIfNeeded(in: app)

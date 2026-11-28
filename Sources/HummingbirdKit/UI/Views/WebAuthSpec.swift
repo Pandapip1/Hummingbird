@@ -25,6 +25,15 @@ struct WebAuthSpec {
     /// Non-public hosts (LAN, loopback, tailnet) the user approved for this
     /// plugin. Without one, such a host cannot be opened, even as the start page.
     var localHostApprovals: [LocalHostApproval] = []
+    #if DEBUG
+    /// Present `userAgent` as it is even where it contradicts the engine (the
+    /// probe's before case); outside the probe the sheet keeps it coherent.
+    var debugPresentsUserAgentAsIs = false
+    /// The sign-in probe (`SignInProbeDebugScene`), debug builds only: the
+    /// test account it signs in with, and where each poll's report goes:
+    /// what the page exposes and shows, the account's address replaced.
+    var debugProbe: (account: String, secret: String, report: @MainActor (String) -> Void)?
+    #endif
 
     var hasExplicitCompletion: Bool {
         completionURL != nil || !headersToFind.isEmpty || !domainHeadersToFind.isEmpty || !cookiesToFind.isEmpty

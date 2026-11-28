@@ -162,6 +162,12 @@ struct DebugSceneSelection<Content: View>: View {
             #endif
         case .playerSeek: SeekDebugScene()
         case .installPreview: InstallPreviewDebugScene()
+        case .signInProbe:
+            #if DEBUG
+            SignInProbeDebugScene()
+            #else
+            content
+            #endif
         case nil: content
         }
     }

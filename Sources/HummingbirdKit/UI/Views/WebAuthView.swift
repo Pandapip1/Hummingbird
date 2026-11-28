@@ -2,6 +2,7 @@
 import Foundation
 import Observation
 import SwiftOpenUI
+import PlatformSupport
 import WebKit
 
 @MainActor
@@ -79,15 +80,23 @@ final class WebAuthSession {
         self.spec = spec
         self.onFinish = onFinish
         completionSeen = spec.completionURL == nil
-        // A page prepared ahead of time, with its own new, non-persistent store.
-        // Every frame stays within the sheet's own hosts. With no UI
-        // delegate, WebKit opens no popups or new windows either.
-        page = SwiftOpenUI.WebPage(prepared: .init(PreparedPageKind.webAuth), userScripts: [WKUserScript(
+        dataStore = .nonPersistent()
+        var configuration = SwiftOpenUI.WebPage.Configuration()
+        configuration.websiteDataStore = dataStore
+        // The plugin's sign-in user agent, unless it contradicts the engine
+        // that renders the page, which identity providers refuse to sign in.
+        configuration.identity = .coherent(requested: spec.userAgent)
+        #if DEBUG
+        if spec.debugPresentsUserAgentAsIs { configuration.identity = spec.userAgent.map(BrowserIdentity.requested) }
+        #endif
+        configuration.userContentController.addUserScript(WKUserScript(
             source: Self.captureScript.replacingOccurrences(of: "__CAPTURE_CHANNEL__", with: UUID().uuidString),
             injectionTime: .atDocumentStart, forMainFrameOnly: false
-        )], navigationDecider: WebAuthNavigationDecider(spec: spec))
-        dataStore = page.websiteDataStore
-        page.customUserAgent = spec.userAgent
+        ))
+        // Every frame stays within the sheet's own hosts. With no UI
+        // delegate, WebKit opens no popups or new windows either.
+        page = SwiftOpenUI.WebPage(configuration: configuration,
+                                   navigationDecider: WebAuthNavigationDecider(spec: spec))
         if let html = spec.html {
             page.load(html: html, baseURL: spec.startURL ?? URL(string: "about:blank")!)
         } else {
@@ -136,6 +145,12 @@ final class WebAuthSession {
 
     private func inspectPage() async {
         guard let url = page.url else { return }
+        #if DEBUG
+        if let probe = spec.debugProbe,
+           let report = try? await page.callJavaScript(Self.probeScript, arguments: ["account": probe.account, "secret": probe.secret]) as? String {
+            probe.report(report)
+        }
+        #endif
         checkCompletion(url)
         if let snapshot = try? await page.callJavaScript(Self.snapshotScript) as? String,
            let data = snapshot.data(using: .utf8),
@@ -280,6 +295,45 @@ final class WebAuthSession {
     window.__hummingbirdAuthCapture = [];
     return JSON.stringify({requests, userAgent: navigator.userAgent});
     """#
+
+    #if DEBUG
+    /// Signs the test account in, one step per poll (address, then password,
+    /// then the first profile on YouTube's profile picker), and reports what
+    /// the page exposes and shows, with the account's address replaced and
+    /// whether a password is typed in (screenshots wait until it isn't).
+    private static let probeScript = #"""
+    const setValue = (input, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      input.dispatchEvent(new Event('change', {bubbles: true}));
+    };
+    const visible = (element) => element && element.offsetParent !== null;
+    window.__hummingbirdProbe = window.__hummingbirdProbe || {};
+    const done = window.__hummingbirdProbe;
+    const identifier = document.querySelector('#identifierId, input[type=email], input[name=identifier]');
+    const password = document.querySelector('input[type=password][name=Passwd], input[type=password]');
+    if (visible(identifier) && !done.identifier) {
+      done.identifier = true;
+      setValue(identifier, account);
+      setTimeout(() => (document.querySelector('#identifierNext button, #identifierNext') || {click() {}}).click(), 400);
+    } else if (visible(password) && !done.password) {
+      done.password = true;
+      setValue(password, secret);
+      setTimeout(() => (document.querySelector('#passwordNext button, #passwordNext') || {click() {}}).click(), 400);
+    } else if (/channel_switcher/.test(location.href) && !done.profile) {
+      const profile = document.querySelector('a[href*="/signin"], ytm-channel-switcher-item-renderer a, a[href*="authuser"]');
+      if (profile) { done.profile = true; profile.click(); }
+    }
+    const text = document.body ? document.body.innerText.replace(/\s+/g, ' ') : '';
+    return JSON.stringify({
+      url: location.origin + location.pathname, ua: navigator.userAgent, platform: navigator.platform,
+      chrome: typeof window.chrome, touch: navigator.maxTouchPoints,
+      inputs: [...document.querySelectorAll('input')].filter(visible).map(i => i.type + '#' + i.id).join(','),
+      passwordFilled: !!(password && password.value),
+      text: text.split(account).join('<account>').slice(0, 400)
+    });
+    """#
+    #endif
 }
 
 #endif

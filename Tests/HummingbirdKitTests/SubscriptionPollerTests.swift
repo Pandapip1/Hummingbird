@@ -49,12 +49,14 @@ final class SubscriptionPollerTests: XCTestCase {
         await poll(setup.poller, at: 30)
         XCTAssertEqual(setup.notifier.posted.count, 1)
         await setup.storage.flush()
-        let before = try XCTUnwrap(setup.storage.load(SubscriptionPoller.State.self, name: "subscription_poll"))
+        let stored = await setup.storage.load(SubscriptionPoller.State.self, name: "subscription_poll")
+        let before = try XCTUnwrap(stored)
         let fetches = setup.channel.fetches
 
         vault.locked = true
         let locked = storage()
-        guard case .unavailable = locked.read(SubscriptionPoller.State.self, name: "subscription_poll") else {
+        let lockedRead = await locked.read(SubscriptionPoller.State.self, name: "subscription_poll")
+        guard case .unavailable = lockedRead else {
             return XCTFail("a locked store must read as unavailable, never as missing")
         }
         let relaunched = makePoller(library: setup.library, storage: locked, channel: setup.channel,
@@ -64,7 +66,8 @@ final class SubscriptionPollerTests: XCTestCase {
         XCTAssertEqual(setup.channel.fetches, fetches, "nothing checked without its state")
 
         vault.locked = false
-        XCTAssertEqual(storage().load(SubscriptionPoller.State.self, name: "subscription_poll"), before,
+        let after = await storage().load(SubscriptionPoller.State.self, name: "subscription_poll")
+        XCTAssertEqual(after, before,
                        "the stored state is intact")
         await poll(relaunched, at: 90)
         XCTAssertEqual(setup.notifier.posted.count, 1, "and nothing is announced twice")

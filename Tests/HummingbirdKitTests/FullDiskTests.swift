@@ -64,9 +64,10 @@ final class FullDiskTests: XCTestCase {
 
         let reopened = Storage(directory: volume.url, protectedData: device, atRest: testAtRestKeyring)
         await reopened.flush()
-        let history = reopened.load([String].self, name: "history")
+        let history = await reopened.load([String].self, name: "history")
         XCTAssertNotNil(history, "the last good value or the new one, never nothing")
-        XCTAssertEqual(reopened.load([String].self, name: "subscriptions"), ["after"])
+        let subscriptions = await reopened.load([String].self, name: "subscriptions")
+        XCTAssertEqual(subscriptions, ["after"])
     }
 
     func testTheMediaCacheNeverClaimsBytesItDoesNotHave() async throws {

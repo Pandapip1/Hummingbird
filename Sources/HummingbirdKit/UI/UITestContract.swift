@@ -17,6 +17,20 @@ enum DebugScene: String, CaseIterable, Sendable {
     static let environmentKey = "HUMMINGBIRD_DEBUG_SCENE"
 }
 
+/// A page a timing launch opens, the way a tap would, once the app has
+/// prepared its sections (`HUMMINGBIRD_TIMING_ROUTE`, see `TimingLaunch`).
+/// Its time to first display is written to `resultFileName` in the caches
+/// directory of the launch's isolated data root, so it can be measured on a device or a Mac without
+/// UI automation.
+enum TimingRoute: String, CaseIterable, Sendable {
+    case home, subscriptions, search, library, sources, settings
+    /// Pages opened from a card, seeded with what the card knows.
+    case channel, playlist, content
+
+    static let environmentKey = "HUMMINGBIRD_TIMING_ROUTE"
+    static let resultFileName = "ttfd-result.txt"
+}
+
 /// Accessibility identifiers UI tests find elements by.
 enum UITestIdentifier {
     static func installPreviewURL(_ index: Int) -> String { "install-preview-url-\(index)" }

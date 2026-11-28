@@ -240,6 +240,9 @@ struct RouteContent: View {
             FramePresentation.afterNextFrame {
                 guard let measurement = NavigationTiming.appeared(route) else { return }
                 NavigationTimingRecord.shared.record(route, measurement)
+                #if DEBUG || HUMMINGBIRD_PROFILING
+                TimingLaunch.record(route, measurement)
+                #endif
             }
         }
         .background(NavigationTimingMarker(kind: route.timingKind))

@@ -13,6 +13,8 @@ enum DebugScene: String, CaseIterable, Sendable {
     case playerSeek = "player-seek"
     /// An install preview with many allowed URLs.
     case installPreview = "install-preview"
+    /// A plugin's web sign-in page as the identity provider sees it (debug builds).
+    case signInProbe = "sign-in-probe"
 
     static let environmentKey = "HUMMINGBIRD_DEBUG_SCENE"
 }

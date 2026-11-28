@@ -291,7 +291,7 @@ struct AddSourceSheet: View {
                 if preview == nil && !scanning {
                     ToolbarItem(placement: .confirmationAction) {
                         // The label stays put; progress shows in the form.
-                        Button("Continue") { Task { await prepare() } }
+                        PendingButton("Continue") { await prepare() }
                             .disabled(urlText.trimmingCharacters(in: .whitespaces).isEmpty || working)
                     }
                 }
@@ -410,12 +410,10 @@ struct PluginDetailView: View {
                     Toggle("Enabled", isOn: Binding(get: { p.enabled }, set: { app.plugins.setEnabled(pluginID, $0) }))
                     LabeledContent("Version", value: "\(p.config.version)")
                     if !p.config.author.isEmpty { LabeledContent("Author", value: p.config.author) }
-                    Button { Task { await checkForUpdate() } } label: {
-                        if working { ProgressView() } else { Text("Check for updates") }
-                    }
-                    .disabled(working)
+                    PendingButton("Check for updates") { await checkForUpdate() }
+                        .disabled(working)
                     if let v = p.availableVersion {
-                        Button("Update to v\(v)") { Task { await update() } }.disabled(working)
+                        PendingButton("Update to v\(v)") { await update() }.disabled(working)
                     }
                     if let updateMessage { Text(updateMessage).font(.footnote).foregroundStyle(.secondary) }
                 }
@@ -449,8 +447,8 @@ struct PluginDetailView: View {
                 }
 
                 Section("Library") {
-                    Button("Import subscriptions") { Task { await importSubscriptions() } }.disabled(working)
-                    Button("Import playlists") { Task { await importPlaylists() } }.disabled(working)
+                    PendingButton("Import subscriptions") { await importSubscriptions() }.disabled(working)
+                    PendingButton("Import playlists") { await importPlaylists() }.disabled(working)
                     if working { ProgressView() }
                     if let libraryMessage { Text(libraryMessage).font(.footnote).foregroundStyle(.secondary) }
                 }
@@ -868,13 +866,11 @@ struct MediaCacheUsageRows: View {
             usage = await cache.usage()
             working = false
         }
-        Button("Clear videos that are not playing") {
-            Task {
-                working = true
-                await cache.clearUnused()
-                usage = await cache.usage()
-                working = false
-            }
+        PendingButton("Clear videos that are not playing") {
+            working = true
+            await cache.clearUnused()
+            usage = await cache.usage()
+            working = false
         }
         .disabled(working || usage == nil || usage == 0)
     }
@@ -956,15 +952,8 @@ private struct LocalNetworkApprovalsSection: View {
                     }
                 }
             }
-            Button {
-                Task { await check() }
-            } label: {
-                HStack {
-                    Text("Check local hosts")
-                    if checking { Spacer(); ProgressView() }
-                }
-            }
-            .disabled(checking)
+            PendingButton("Check local hosts") { await check() }
+                .disabled(checking)
             TextField("Host:port (as the source names it)", text: $typedHost)
             TextField("Address or range to allow (e.g. 100.101.102.103/32)", text: $typedAddress)
             Button("Approve address") { approveTyped() }

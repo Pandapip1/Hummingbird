@@ -516,15 +516,18 @@ struct FeedEmptyState: View {
 @MainActor
 struct FeedList<Leading: View, Empty: View>: View {
     let feed: FeedModel
+    /// The tab the list is in; its rows act on that tab's queue.
+    let tab: TabContext
     var itemsHeader: String?
     /// Whether `leading` currently shows nothing, so the empty state may appear.
     var leadingIsEmpty: Bool
     let leading: Leading
     let empty: Empty
 
-    init(feed: FeedModel, itemsHeader: String? = nil, leadingIsEmpty: Bool = true,
+    init(feed: FeedModel, tab: TabContext, itemsHeader: String? = nil, leadingIsEmpty: Bool = true,
          @ViewBuilder leading: () -> Leading, @ViewBuilder empty: () -> Empty) {
         self.feed = feed
+        self.tab = tab
         self.itemsHeader = itemsHeader
         self.leadingIsEmpty = leadingIsEmpty
         self.leading = leading()
@@ -551,26 +554,30 @@ struct FeedList<Leading: View, Empty: View>: View {
 
     private var rows: some View {
         Group {
+            if !feed.loadedOnce {
+                // The first page is loading: placeholders, not an empty list.
+                FeedPlaceholderRows()
+            }
             ForEach(feed.items) { item in
-                ContentRow(item: item)
+                ContentRow(item: item, tab: tab)
                     .hiddenListRowSeparator()
                     .loadsNextPageWhenLast(item.id == feed.items.last?.id) { await feed.loadMore() }
             }
-            if feed.isLoading { ProgressView().frame(maxWidth: .infinity).hiddenListRowSeparator() }
+            if feed.isLoading && feed.loadedOnce { ProgressView().frame(maxWidth: .infinity).hiddenListRowSeparator() }
             LoadMoreButton(feed: feed)
         }
     }
 }
 
 extension FeedList where Leading == EmptyView, Empty == FeedEmptyState {
-    init(feed: FeedModel, emptyTitle: String = "Nothing here yet", emptyMessage: String = "Pull down to refresh.") {
-        self.init(feed: feed, leading: { EmptyView() }, empty: { FeedEmptyState(title: emptyTitle, message: emptyMessage) })
+    init(feed: FeedModel, tab: TabContext, emptyTitle: String = "Nothing here yet", emptyMessage: String = "Pull down to refresh.") {
+        self.init(feed: feed, tab: tab, leading: { EmptyView() }, empty: { FeedEmptyState(title: emptyTitle, message: emptyMessage) })
     }
 }
 
 extension FeedList where Empty == FeedEmptyState {
-    init(feed: FeedModel, leadingIsEmpty: Bool, @ViewBuilder leading: () -> Leading) {
-        self.init(feed: feed, leadingIsEmpty: leadingIsEmpty, leading: leading, empty: { FeedEmptyState() })
+    init(feed: FeedModel, tab: TabContext, leadingIsEmpty: Bool, @ViewBuilder leading: () -> Leading) {
+        self.init(feed: feed, tab: tab, leadingIsEmpty: leadingIsEmpty, leading: leading, empty: { FeedEmptyState() })
     }
 }
 
@@ -578,14 +585,16 @@ extension FeedList where Empty == FeedEmptyState {
 @MainActor
 struct FeedGrid: View {
     let feed: FeedModel
+    let tab: TabContext
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             FeedFailures(feed: feed, inList: false)
-            ContentPreviewGrid(items: feed.items) { _ in
+            if !feed.loadedOnce { FeedPlaceholderRows() }
+            ContentPreviewGrid(items: feed.items, tab: tab) { _ in
                 await feed.loadMore()
             }
-            if feed.isLoading {
+            if feed.isLoading && feed.loadedOnce {
                 ProgressView().frame(maxWidth: .infinity)
             }
             LoadMoreButton(feed: feed)

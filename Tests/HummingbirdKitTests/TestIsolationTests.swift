@@ -35,7 +35,8 @@ final class TestIsolationTests: XCTestCase {
         let stores = makeTestStores()
         stores.storage.save(["value"], name: "probe")
         await stores.flush()
-        XCTAssertEqual(stores.storage.load([String].self, name: "probe"), ["value"])
+        let probe = await stores.storage.load([String].self, name: "probe")
+        XCTAssertEqual(probe, ["value"])
         XCTAssertFalse(FileManager.default.fileExists(
             atPath: stores.dataDirectory.appendingPathComponent("storage.sqlite3").path
         ))

@@ -40,11 +40,11 @@ final class ExitDeadlineTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 1.5, "exit didn't wait for it")
     }
 
-    func testStorageFlushOnExitWaitsForQuickWrites() {
+    func testStorageFlushOnExitWaitsForQuickWrites() async {
         let storage = Storage.inMemory()
         storage.save(["value"], name: "quick")
         XCTAssertTrue(storage.flushBeforeTermination(until: .forExit(budget: .seconds(2))))
-        let value = storage.load([String].self, name: "quick")
+        let value = await storage.load([String].self, name: "quick")
         XCTAssertEqual(value, ["value"])
     }
 }

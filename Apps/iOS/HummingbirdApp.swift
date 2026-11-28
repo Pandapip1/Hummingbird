@@ -8,6 +8,7 @@ import AVKit
 @main
 struct HummingbirdApp: App {
     init() {
+        LaunchTiming.mark(.appStarted)
         // How runaway plugin scripts are stopped: the strongest this build and platform allow
         // (DirectDistribution.swift, PluginExecutionLimits). Cheap: no process starts until a plugin runs.
         PluginExecutionSetup.install()
@@ -106,7 +107,7 @@ private struct LaunchGate: View {
                     #endif
                 }
             )
-            .onAppear { DispatchQueue.main.async { LaunchTiming.mark(.interfaceVisible) } }
+            .onAppear { FramePresentation.afterNextFrame { LaunchTiming.mark(.interfaceVisible) } }
         } else {
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -134,7 +135,7 @@ private struct LaunchGate: View {
                 }
                 .foregroundStyle(.white)
             }
-            .onAppear { DispatchQueue.main.async { LaunchTiming.mark(.splashVisible) } }
+            .onAppear { FramePresentation.afterNextFrame { LaunchTiming.mark(.splashVisible) } }
             .task(id: "\(stores != nil):\(awaitingStorageDecision):\(credentialsLocked):\(selectedProfileID?.uuidString ?? "default")") {
                 guard let stores else {
                     let protectedData = SystemProtectedData()
@@ -163,10 +164,16 @@ private struct LaunchGate: View {
                 // intentionally synchronous AVKit initialization begins.
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard !Task.isCancelled else { return }
+                // Preparing the root reads the profile and library off the main
+                // thread. Start it first, and let it reach that work, so AVKit's
+                // initialization (main thread only: it builds a view controller)
+                // overlaps it instead of delaying it.
+                let preparing = Task { await HummingbirdRoot.prepared(stores: stores, profileID: selectedProfileID) }
+                await Task.yield()
                 #if os(iOS) || os(tvOS)
                 prewarmAVKit()
                 #endif
-                guard let root = await HummingbirdRoot.prepared(stores: stores, profileID: selectedProfileID) else { return }
+                guard let root = await preparing.value else { return }
                 LaunchTiming.mark(.rootPrepared)
                 preparedRoot = root
             }

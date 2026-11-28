@@ -53,17 +53,15 @@ public struct PreparedHummingbirdRoot: View {
                                 .font(.title2.bold())
                             Text("Unlock your protected plugin credentials to finish opening this profile.")
                                 .foregroundStyle(.secondary)
-                            Button("Unlock") {
-                                Task {
-                                    do {
-                                        try await Task.detached {
-                                            try CredentialVaultManager.shared.requestUnlock()
-                                        }.value
-                                        credentialsLocked = false
-                                        unlockFailure = nil
-                                    } catch {
-                                        unlockFailure = error.localizedDescription
-                                    }
+                            PendingButton("Unlock") {
+                                do {
+                                    try await Task.detached {
+                                        try CredentialVaultManager.shared.requestUnlock()
+                                    }.value
+                                    credentialsLocked = false
+                                    unlockFailure = nil
+                                } catch {
+                                    unlockFailure = error.localizedDescription
                                 }
                             }
                             .buttonStyle(.borderedProminent)
@@ -80,6 +78,9 @@ public struct PreparedHummingbirdRoot: View {
                 .task(id: "\(credentialsLocked):\(profileID?.uuidString ?? "default")") {
                     guard !credentialsLocked else { return }
                     root = await HummingbirdRoot.prepared(stores: stores, profileID: profileID)
+                    // Web views for sign-ins and the plugin browser, made at idle
+                    // moments after launch so opening one never stalls.
+                    PreparedWebPages.start()
                 }
             }
         }

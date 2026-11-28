@@ -105,7 +105,7 @@ final class ProfileAgeRange {
     func current() async -> SyncedAgeRange? {
         if loaded { return record }
         let task = loading ?? Task.detached(priority: .userInitiated) { [storage, storageName] in
-            storage.read(SyncedAgeRange.self, name: storageName)
+            await storage.read(SyncedAgeRange.self, name: storageName)
         }
         loading = task
         let read = await task.value

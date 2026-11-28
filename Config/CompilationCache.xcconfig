@@ -1,0 +1,27 @@
+// Compilation caching, shared by every checkout and worktree of Hummingbird.
+//
+// Xcode caches compiler outputs (Swift and Clang) by their inputs in a
+// content-addressed store. By default that store lives in each DerivedData
+// directory, so a new worktree, or a build with its own -derivedDataPath,
+// starts cold. Pointing every build at one store lets a branch reuse what any
+// other branch already compiled, such as SwiftOpenUI at the same commit.
+//
+// Opt-in: pass it to every target, Swift package targets included:
+//
+//     XCODE_XCCONFIG_FILE=Config/CompilationCache.xcconfig xcodebuild …
+//
+// See Documentation/Debugging.md, "Faster builds".
+
+COMPILATION_CACHE_ENABLE_CACHING = YES
+// Caching works on explicitly built modules.
+SWIFT_ENABLE_EXPLICIT_MODULES = YES
+CLANG_ENABLE_EXPLICIT_MODULES = YES
+COMPILATION_CACHE_CAS_PATH = $(HOME)/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+
+// Without these, each worktree's own path is part of the cache keys, so a
+// second worktree reuses only about half of what the first compiled. Prefix
+// mapping replaces the project, SDK and toolchain paths with canonical ones.
+SWIFT_ENABLE_PREFIX_MAPPING = YES
+SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = YES
+CLANG_ENABLE_PREFIX_MAPPING = YES
+CLANG_ENABLE_PROJECT_PREFIX_MAPPING = YES

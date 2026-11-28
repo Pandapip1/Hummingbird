@@ -45,7 +45,7 @@ struct SyncSettingsView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Label("Paused on this device until local network access is allowed", systemImage: "pause.circle")
                                     .font(.footnote).foregroundStyle(.secondary)
-                                Button("Allow and Start") { Task { await app.localNetworkSync.retry() } }
+                                PendingButton("Allow and Start") { await app.localNetworkSync.retry() }
                             }
                         case .offOnThisDevice:
                             Label("Turned off on this instance. Turn it on here to sync from this instance too.", systemImage: "info.circle")
@@ -70,7 +70,7 @@ struct SyncSettingsView: View {
                                 Label("Local sync is unavailable", systemImage: "exclamationmark.triangle")
                                     .foregroundStyle(.red)
                                 Text(message).font(.footnote).foregroundStyle(.secondary)
-                                Button("Try Again") { Task { await app.localNetworkSync.retry() } }
+                                PendingButton("Try Again") { await app.localNetworkSync.retry() }
                             }
                         }
                     } footer: {
@@ -228,11 +228,9 @@ struct SyncSettingsView: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                Button(localOnly ? "Sync with Local Devices" : "Sync Now") {
-                    Task {
-                        await app.profileAccount.sync()
-                        await reload()
-                    }
+                PendingButton(localOnly ? "Sync with Local Devices" : "Sync Now") {
+                    await app.profileAccount.sync()
+                    await reload()
                 }
             }
             Button("Sign Out", role: .destructive) {
@@ -244,11 +242,9 @@ struct SyncSettingsView: View {
                 .settingsTextEntryStyle()
                 // A handle or DID is an identifier, not prose.
                 .autocorrectionDisabled()
-            Button("Sign In with AT Protocol") {
-                Task {
-                    await app.profileAccount.signIn(identifier: accountIdentifier)
-                    await reload()
-                }
+            PendingButton("Sign In with AT Protocol") {
+                await app.profileAccount.signIn(identifier: accountIdentifier)
+                await reload()
             }
             .disabled(app.profileAccount.isSigningIn || accountIdentifier.isEmpty)
             if app.profileAccount.isSigningIn { ProgressView("Opening your account provider…") }

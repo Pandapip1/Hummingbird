@@ -26,7 +26,8 @@ final class AtRestStorageTests: XCTestCase {
             let bytes = try Data(contentsOf: directory.appendingPathComponent(name))
             XCTAssertNil(bytes.range(of: Data("private title".utf8)), "\(name) holds plaintext")
         }
-        XCTAssertEqual(storage.load([String].self, name: historyName), ["Another private title"])
+        let read1 = await storage.load([String].self, name: historyName)
+        XCTAssertEqual(read1, ["Another private title"])
         XCTAssertEqual(device.protection(of: directory.appendingPathComponent("storage.sqlite3")),
                        .completeUntilFirstUserAuthentication)
     }
@@ -79,14 +80,16 @@ final class AtRestStorageTests: XCTestCase {
         // A fresh process (a background launch): nothing cached.
         let background = Storage(directory: directory, protectedData: LockableDevice(unlocked: false),
                                  atRest: keyring(.afterFirstUnlock, ""))
-        XCTAssertEqual(background.load([String].self, name: historyName), ["kept"])
+        let read2 = await background.load([String].self, name: historyName)
+        XCTAssertEqual(read2, ["kept"])
         XCTAssertEqual(keyring(.whenUnlocked, ".contrast").sealer(profile: profile, purpose: "storage")
             .open(sealedWhenUnlocked, context: "x"), .unavailable, "a when-unlocked key isn't readable now")
 
         keychain.setDevice(.beforeFirstUnlock)
         let beforeFirstUnlock = Storage(directory: directory, protectedData: LockableDevice(unlocked: false),
                                         atRest: keyring(.afterFirstUnlock, ""))
-        XCTAssertNil(beforeFirstUnlock.load([String].self, name: historyName))
+        let read3 = await beforeFirstUnlock.load([String].self, name: historyName)
+        XCTAssertNil(read3)
         XCTAssertEqual(StorageDatabase(url: directory.appendingPathComponent("storage.sqlite3"),
                                        protectedData: UnprotectedDataAvailability(), atRest: testAtRestKeyring)
             .quarantinedCount(name: historyName), 0, "unreadable for now is not damage")

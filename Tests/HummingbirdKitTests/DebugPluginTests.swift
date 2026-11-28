@@ -31,14 +31,14 @@ final class DebugPluginTests: XCTestCase {
 
         let nonRange = try XCTUnwrap(pager.initial.dropLast().last)
         let data = try await runtime.callRaw("getContentDetails", [nonRange.url], kind: "details")
-        guard case .video(let details) = try PluginRuntime.decode(ContentDetails.self, from: data) else {
+        guard case .video(let details) = try await PluginRuntime.decode(ContentDetails.self, from: data) else {
             return XCTFail("expected non-range video details")
         }
         XCTAssertEqual(details.videoSources.first?.url, "http://127.0.0.1:8742/no-range.mp4")
 
         let protected = try XCTUnwrap(pager.initial.last)
         let protectedData = try await runtime.callRaw("getContentDetails", [protected.url], kind: "details")
-        guard case .video(let protectedDetails) = try PluginRuntime.decode(ContentDetails.self, from: protectedData) else {
+        guard case .video(let protectedDetails) = try await PluginRuntime.decode(ContentDetails.self, from: protectedData) else {
             return XCTFail("expected header-protected video details")
         }
         XCTAssertNotNil(protectedDetails.videoSources.first?.requestModifier)

@@ -58,7 +58,7 @@ final class PluginPager<Item: PluginOutput>: @unchecked Sendable {
             return []
         }
         let data = try await runtime.nextPageRaw(handle: handle)
-        let payload = try PluginRuntime.decodeEnvelope(PagerPayload<Item>.self, from: data)
+        let payload = try await PluginRuntime.decodeEnvelope(PagerPayload<Item>.self, from: data)
         pagesRead += 1
         hasMore = payload.hasMore && pagesRead < PluginLimits.maximumPages
         nextRequest = payload.nextRequest.map { min(max($0, 0), 3_600_000) }

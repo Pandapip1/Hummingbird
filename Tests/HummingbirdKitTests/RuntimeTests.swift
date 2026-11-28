@@ -218,7 +218,7 @@ final class RuntimeTests: XCTestCase {
         let runtime = PluginRuntime(approval: testLoadApproval(config), config: config, script: try ScriptSignature.check(script, for: config), settings: [:], auth: nil, captcha: nil)
         defer { Task { await runtime.stop() } }
         let data = try await runtime.callRaw("getContentDetails", ["https://example.test/video"], kind: "details")
-        guard case .video(let details) = try PluginRuntime.decode(ContentDetails.self, from: data),
+        guard case .video(let details) = try await PluginRuntime.decode(ContentDetails.self, from: data),
               let sourceHandle = details.videoSources.first?.handle,
               let executor = try await runtime.handleFromCall(sourceHandle, "getRequestExecutor") else {
             return XCTFail("Expected generated source and request executor handles")
@@ -354,7 +354,7 @@ final class RuntimeTests: XCTestCase {
         XCTAssertEqual(channel.name, "Chan")
         XCTAssertEqual(channel.subscribers, 3)
         let data = try await rt.callRaw("getContentDetails", ["https://demo.test/v/1"], kind: "details")
-        guard case .video(let d) = try PluginRuntime.decode(ContentDetails.self, from: data) else { return XCTFail("expected video") }
+        guard case .video(let d) = try await PluginRuntime.decode(ContentDetails.self, from: data) else { return XCTFail("expected video") }
         XCTAssertEqual(d.videoSources.first?.height, 480)
     }
 

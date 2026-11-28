@@ -26,7 +26,7 @@ them.
 | `routing` | which plugin handles a URL; content rows opened; `details_timing` (`route_ms`, `details_ms`: the plugin's `getContentDetails`) |
 | `account` | AT Protocol sign-in |
 | `permissions` | the permission record |
-| `performance` | MetricKit diagnostics, render stalls |
+| `performance` | MetricKit diagnostics, render stalls, `ttfd route=<kind> ms=…` (time to first display of every navigation; an error past the 200 ms budget) |
 | `appsync.lan` | refused LAN sync requests (ATAppSync) |
 
 **Privacy.** Interpolated strings are private unless marked `.public`. Only
@@ -96,7 +96,7 @@ Signposts (`OSSignposter`, same subsystem) mark the slow paths:
 | `account` | `OAuthSignIn`, `OAuthAuthorize`, `SaveCredential`, `KeychainRead` | |
 | `sync` | `SyncPass`, `LANPull`, `PDSPull` | |
 | `appsync.lan` | `LANRequest`, `LANServe` | |
-| `performance` | `RenderStall` (debug builds: the main thread answering 250 ms or more late) | |
+| `performance` | `RenderStall` (debug builds: the main thread answering 250 ms or more late), `Navigate` (a tap to the destination's first frame; ends with `ms=` and `over-budget` past 200 ms) | |
 
 To see them, either add the **os_signpost** instrument (filter on the
 subsystem) or use the Hummingbird instrument, which shows them as a timeline
@@ -228,6 +228,17 @@ main actor. For more checks, set `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` in a
 scheme's environment, which makes blocking the Swift concurrency pool show up
 quickly.
 
+### Time to first display
+
+Every navigation is timed from the tap to the destination's first frame
+(`NavigationTiming`): a `Navigate` signpost and a `ttfd` log entry per route
+kind. Pages must appear at once: a route to a channel, playlist or video
+carries what its opener knew (`ChannelSeed`, `PlaylistSeed`, `ContentSeed`),
+which the page draws in its first frame with `LoadingPlaceholder`s for the
+rest (`PagePhase` has no seedless loading state). In debug builds each
+route's latest time is also the label of an invisible `ttfd.<kind>`
+accessibility element, which `NavigationTTFDUITests` holds to the budget.
+
 ## Isolated data
 
 A debug build launched with `HUMMINGBIRD_DEBUG_DATA_ROOT=<directory>` keeps
@@ -241,6 +252,22 @@ UI tests must launch the app this way: with `IsolatedApp.make()` or
 `IsolatedApp.launch()` (`Tests/UITestSupport`), which give every launch a
 fresh data root. `UITestIsolationTests` fails if a UI test creates an
 `XCUIApplication` itself. Relaunching the same instance keeps its data.
+
+## Profiling release builds
+
+Release builds refuse `HUMMINGBIRD_DEBUG_DATA_ROOT`, so that nothing can point
+a shipping build away from the user's data. To measure launch time or hangs
+in release code on isolated data, build with `Config/Profiling.xcconfig`,
+which defines `HUMMINGBIRD_PROFILING` and lets a Release build honour the
+variable like a debug build. Never ship such a build.
+
+```sh
+XCODE_XCCONFIG_FILE=Config/Profiling.xcconfig xcodebuild -configuration Release \
+  -scheme Hummingbird -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath DerivedData build
+xcrun simctl install booted DerivedData/Build/Products/Release-iphonesimulator/Hummingbird.app
+SIMCTL_CHILD_HUMMINGBIRD_DEBUG_DATA_ROOT=profiling xcrun xctrace record --template 'App Launch' \
+  --device <udid> --launch -- com.eightybps.hummingbird
+```
 
 ## Linux (GTK build)
 
@@ -278,3 +305,42 @@ fresh data root. `UITestIsolationTests` fails if a UI test creates an
 - **lldb:** `lldb .build/debug/Hummingbird-gtk`, then `command source
   Tools/lldb/hummingbird.lldb`. The formatters and `hb` commands name only
   Hummingbird and ATProtoKit types, so they work unchanged.
+
+## Faster builds
+
+A cold build of Hummingbird and SwiftOpenUI takes a long time, and every new
+worktree, or every build with its own `-derivedDataPath`, used to start cold.
+Two things can keep builds warm; the second matters more:
+
+- **One compilation cache for every worktree.** `Config/CompilationCache.xcconfig`
+  turns on Xcode's compilation caching (`COMPILATION_CACHE_ENABLE_CACHING`, with
+  explicitly built modules) and points every build at one store,
+  `~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex`
+  (`COMPILATION_CACHE_CAS_PATH`). A branch then reuses whatever any other
+  branch compiled from the same inputs, such as SwiftOpenUI at the same commit.
+  It is opt-in: pass the file to every target, Swift package targets
+  included, with `XCODE_XCCONFIG_FILE`:
+
+  ```sh
+  XCODE_XCCONFIG_FILE=Config/CompilationCache.xcconfig xcodebuild -jobs 2 …
+  ```
+
+  The store grows; `COMPILATION_CACHE_LIMIT_SIZE` or
+  `COMPILATION_CACHE_LIMIT_PERCENT` bound it, and deleting the directory
+  empties it. Prefix mapping (`SWIFT_ENABLE_PREFIX_MAPPING` and friends)
+  keeps each worktree's path out of the cache keys.
+
+  Measured on an 8 GB Mac at `-jobs 2` (macOS Debug, 2026-11-16): a first
+  build of a second worktree took about the same time with the shared cache
+  as without (349 s against 351 s) although 60% of compile tasks hit it;
+  dependency scanning, explicitly built modules and linking dominate, and
+  the store reached 2.9 GB. The cache is optional; the per-worktree
+  DerivedData below matters more.
+- **A DerivedData directory per worktree that outlives the build.** Build with
+  `-derivedDataPath DerivedData` inside the worktree (it is ignored by git), or
+  leave Xcode's default, rather than a temporary directory, so the next build
+  of that worktree is incremental.
+
+`swift build` and `swift test` keep their own `.build` directory per
+worktree, which is incremental after the first build; SwiftPM's default build
+system has no shared compilation cache.

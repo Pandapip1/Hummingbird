@@ -1,0 +1,14 @@
+// Profiling builds: Release code that can still run on isolated data.
+//
+// A release build refuses HUMMINGBIRD_DEBUG_DATA_ROOT so that it can never
+// be pointed away from the user's real data by accident. Measuring launch
+// time or hangs needs release code without real data, so this file defines
+// HUMMINGBIRD_PROFILING, which lets a Release build honour
+// HUMMINGBIRD_DEBUG_DATA_ROOT exactly like a debug build. Never ship a build
+// made with it. Pass it to every target, Swift package targets included:
+//
+//   XCODE_XCCONFIG_FILE=Config/Profiling.xcconfig xcodebuild -configuration Release …
+//
+// See Documentation/Debugging.md, "Profiling release builds".
+
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) HUMMINGBIRD_PROFILING

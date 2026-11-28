@@ -33,6 +33,7 @@ struct RootView: View {
         // An app-level item of the window, placed by the tab container's chrome.
         .browserWindowItem { DownloadsButton(model: model.downloads) }
         .browserTabControls { MobileBrowserToolbar(showingTabOverview: $showingTabOverview) }
+        .background(SectionPreparation())
         .navigationTitle(windowTitle)
         .browserWindowChrome(model: model, overviewPresented: $showingTabOverview)
         .overlay {
@@ -148,6 +149,8 @@ struct BrowserTabContentView: View {
                 RouteContent(
                     route: route,
                     player: app.player(forTab: tab.id),
+                    // The page's queue is its tab's, wherever the page is shown (the overview too).
+                    tab: TabContext(queue: app.queue(forTab: tab.id)),
                     browserToolbar: BrowserToolbarContext(tab: tab),
                     shouldKeepPlaybackWhenHidden: {
                         tab.current == route && app.contentTabs.contains { $0.id == tab.id }
@@ -164,8 +167,6 @@ struct BrowserTabContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.openRoute, OpenRouteAction { route, title in tab.push(route, title: title) })
-        // The page's queue is its tab's, wherever the page is shown (the overview too).
-        .environment(app.queue(forTab: tab.id))
     }
 }
 
@@ -399,8 +400,9 @@ private struct PairedDeviceLoginSheet: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                     HStack {
-                        Button("They don’t match", role: .destructive) {
-                            Task { if let sender { try? await request.reject(sender: sender) }; onClose() }
+                        PendingButton("They don’t match", role: .destructive) {
+                            if let sender { try? await request.reject(sender: sender) }
+                            onClose()
                         }
                         Button("They match") { verified = true }
                     }
@@ -411,8 +413,9 @@ private struct PairedDeviceLoginSheet: View {
             } else if !remoteAccepted {
                 VStack(spacing: 16) {
                     ProgressView("Waiting for the TV to confirm…")
-                    Button("Cancel pairing", role: .cancel) {
-                        Task { if let sender { try? await request.reject(sender: sender) }; onClose() }
+                    PendingButton("Cancel pairing", role: .cancel) {
+                        if let sender { try? await request.reject(sender: sender) }
+                        onClose()
                     }
                 }
             } else if let savedAuth, !useFreshLogin {

@@ -50,6 +50,7 @@ public struct HummingbirdRoot: View {
             RootView()
                 .environment(model)
                 .configuresVisualAuditRoute(configureVisualAuditRoute)
+                .timingLaunch(model)
                 .task { await model.plugins.checkForUpdates(origin: .settings) }
                 .onOpenURL { model.handleIncomingURL($0) }
                 .observesApplicationLifecycle(model)

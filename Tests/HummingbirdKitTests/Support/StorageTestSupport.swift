@@ -8,8 +8,8 @@ import Synchronization
 // which can't be folded into an optional.
 
 extension Storage {
-    func load<T: Decodable>(_ type: T.Type, name: String) -> T? {
-        if case .value(let value) = read(type, name: name) { value } else { nil }
+    func load<T: Decodable & Sendable>(_ type: T.Type, name: String) async -> T? {
+        if case .value(let value) = await read(type, name: name) { value } else { nil }
     }
 }
 

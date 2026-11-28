@@ -64,6 +64,8 @@ final class SubscriptionPoller {
     /// forced settings included), or nil when they must not be shared
     /// (signed in: this device can't name the account safely).
     private let context: @MainActor (String, LoadApproval) -> CacheFetchContext?
+    /// Read from storage on the first poll that can read it; nothing reads
+    /// or saves it before.
     private(set) var state = State()
     /// False while the stored state couldn't be read: no poll runs, and
     /// nothing is saved over it, until it can be.
@@ -82,11 +84,16 @@ final class SubscriptionPoller {
         self.fetch = fetch
         self.cache = cache
         self.context = context
-        readState()
     }
 
-    private func readState() {
-        switch storage.read(State.self, name: storageName) {
+    /// Reads the stored state, once it can be read. A read that finishes
+    /// after another poll already read it is dropped: that poll may have
+    /// moved the state on.
+    private func readState() async {
+        guard !stateRead else { return }
+        let read = await storage.read(State.self, name: storageName)
+        guard !stateRead else { return }
+        switch read {
         case .value(let stored):
             state = stored
             stateRead = true
@@ -101,7 +108,7 @@ final class SubscriptionPoller {
     /// stays due for the next window.
     @discardableResult
     func poll(budget: BackgroundBudget, now: @escaping @Sendable () -> Date = { Date() }) async -> BackgroundRunReport<String> {
-        if !stateRead { readState() }
+        await readState()
         // Unreadable now (before the first unlock): checking without it would
         // save an empty state over the real one.
         guard stateRead else { return BackgroundRunReport() }

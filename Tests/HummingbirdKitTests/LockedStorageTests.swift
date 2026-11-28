@@ -27,21 +27,25 @@ final class LockedStorageTests: XCTestCase {
             storage.save(["third"], name: "history")
             await storage.flush()
             // Reads while locked come from the queue.
-            XCTAssertEqual(storage.load([String].self, name: "history"), ["third"])
+            let read1 = await storage.load([String].self, name: "history")
+            XCTAssertEqual(read1, ["third"])
         }
         // Killed while locked; relaunched, still locked.
         device.processEnded()
         let storage = Storage(directory: directory, protectedData: device, atRest: testAtRestKeyring)
         await storage.flush()
-        XCTAssertEqual(storage.load([String].self, name: "history"), ["third"])
+        let read2 = await storage.load([String].self, name: "history")
+        XCTAssertEqual(read2, ["third"])
         XCTAssertEqual(storage.pendingWrites?.pending(keyPrefix: "storage/").map(\.key),
                        ["storage/playlists", "storage/history"])
 
         device.unlock()   // the system's notification
         await storage.flush()
         XCTAssertEqual(storage.pendingWrites?.pending().isEmpty, true)
-        XCTAssertEqual(storage.load([String].self, name: "history"), ["third"])
-        XCTAssertEqual(storage.load([String].self, name: "playlists"), ["queued"])
+        let read3 = await storage.load([String].self, name: "history")
+        XCTAssertEqual(read3, ["third"])
+        let read4 = await storage.load([String].self, name: "playlists")
+        XCTAssertEqual(read4, ["queued"])
         // Applying again lands nothing more.
         await storage.applyPendingWrites()
         XCTAssertEqual(storage.pendingWrites?.pending().isEmpty, true)
@@ -59,9 +63,11 @@ final class LockedStorageTests: XCTestCase {
         device.unlocked = true   // unlocked; the notification hasn't arrived yet
         storage.save(["after unlock"], name: "history")
         await storage.flush()
-        XCTAssertEqual(storage.load([String].self, name: "history"), ["after unlock"])
+        let read5 = await storage.load([String].self, name: "history")
+        XCTAssertEqual(read5, ["after unlock"])
         await storage.applyPendingWrites()
-        XCTAssertEqual(storage.load([String].self, name: "history"), ["after unlock"])
+        let read6 = await storage.load([String].self, name: "history")
+        XCTAssertEqual(read6, ["after unlock"])
         XCTAssertEqual(storage.pendingWrites?.pending().isEmpty, true)
     }
 

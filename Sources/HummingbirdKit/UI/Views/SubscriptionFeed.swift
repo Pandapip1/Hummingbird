@@ -162,6 +162,7 @@ final class SubscriptionFeed {
 @MainActor
 struct SubscriptionFeedList: View {
     let feed: SubscriptionFeed
+    let tab: TabContext
 
     var body: some View {
         List {
@@ -175,7 +176,7 @@ struct SubscriptionFeedList: View {
                 }
             }
             ForEach(feed.visibleItems) { item in
-                ContentRow(item: item).hiddenListRowSeparator()
+                ContentRow(item: item, tab: tab).hiddenListRowSeparator()
                     .onAppear { if item.id == feed.visibleItems.last?.id, feed.hasMoreToShow { feed.showMore() } }
             }
             if feed.isRefreshing { ProgressView().frame(maxWidth: .infinity) }

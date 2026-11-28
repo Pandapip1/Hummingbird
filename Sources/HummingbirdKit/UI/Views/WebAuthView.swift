@@ -37,7 +37,7 @@ struct WebAuthSheet: View {
                     HStack {
                         Text("Credentials ready").font(.headline)
                         Spacer()
-                        Button("Done") { Task { await session.finish() } }
+                        PendingButton("Done") { await session.finish() }
                     }
                     .padding()
                     .foregroundStyle(.white)
@@ -50,7 +50,7 @@ struct WebAuthSheet: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { session.cancel() } }
                     if !spec.hasExplicitCompletion {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { Task { await session.finish() } }
+                            PendingButton("Done") { await session.finish() }
                         }
                     }
                 }
@@ -79,17 +79,14 @@ final class WebAuthSession {
         self.spec = spec
         self.onFinish = onFinish
         completionSeen = spec.completionURL == nil
-        dataStore = .nonPersistent()
-        var configuration = SwiftOpenUI.WebPage.Configuration()
-        configuration.websiteDataStore = dataStore
-        configuration.userContentController.addUserScript(WKUserScript(
-            source: Self.captureScript.replacingOccurrences(of: "__CAPTURE_CHANNEL__", with: UUID().uuidString),
-            injectionTime: .atDocumentStart, forMainFrameOnly: false
-        ))
+        // A page prepared ahead of time, with its own new, non-persistent store.
         // Every frame stays within the sheet's own hosts. With no UI
         // delegate, WebKit opens no popups or new windows either.
-        page = SwiftOpenUI.WebPage(configuration: configuration,
-                                   navigationDecider: WebAuthNavigationDecider(spec: spec))
+        page = SwiftOpenUI.WebPage(prepared: .init(PreparedPageKind.webAuth), userScripts: [WKUserScript(
+            source: Self.captureScript.replacingOccurrences(of: "__CAPTURE_CHANNEL__", with: UUID().uuidString),
+            injectionTime: .atDocumentStart, forMainFrameOnly: false
+        )], navigationDecider: WebAuthNavigationDecider(spec: spec))
+        dataStore = page.websiteDataStore
         page.customUserAgent = spec.userAgent
         if let html = spec.html {
             page.load(html: html, baseURL: spec.startURL ?? URL(string: "about:blank")!)

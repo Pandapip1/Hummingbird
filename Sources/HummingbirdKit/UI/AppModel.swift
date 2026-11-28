@@ -71,6 +71,7 @@ final class AppModel {
 
     /// Opens one of the app's top-level sections as an ordinary browser tab.
     func openSection(_ route: Route, title: String) {
+        NavigationTiming.began(route)
         openInNewTab(route, title: title)
     }
 
@@ -164,8 +165,8 @@ final class AppModel {
     }
 
     /// The playback queue of tab `id`: every tab has its own, saved with it.
-    /// Pages reach their tab's queue through the environment
-    /// (`@Environment(PlaybackQueue.self)`, set by `BrowserTabContentView`).
+    /// Pages receive it in their initialisers, in the tab's `TabContext`
+    /// (built by `BrowserTabContentView`), so no page can miss it.
     func queue(forTab id: BrowserTab.ID) -> PlaybackQueue {
         if let queue = tabQueues[id] { return queue }
         let queue = makeQueue(restored: nil)
@@ -553,40 +554,42 @@ struct AppPersistenceSnapshot: Sendable {
                 == defaults.string(forKey: legacyOwnerKey)
             let storage = stores.storage
             struct Unavailable: Error {}
-            func stored<T: Decodable>(_ type: T.Type, named name: String) throws -> T? {
-                switch storage.read(type, name: name) {
+            func stored<T: Decodable & Sendable>(_ type: T.Type, named name: String) async throws -> T? {
+                switch await storage.read(type, name: name) {
                 case .value(let value): return value
                 case .missing: return nil
                 case .unavailable: throw Unavailable()
                 }
             }
-            func load<T: Decodable>(_ type: T.Type, _ name: String) throws -> T? {
-                if let value = try stored(type, named: prefix + name) { return value }
-                return mayLoadLegacy ? try stored(type, named: name) : nil
+            func load<T: Decodable & Sendable>(_ type: T.Type, _ name: String) async throws -> T? {
+                if let value = try await stored(type, named: prefix + name) { return value }
+                return mayLoadLegacy ? try await stored(type, named: name) : nil
             }
             do {
-                var legacyPlaybackQueue = try stored(PersistedPlaybackQueue.self, named: prefix + "playback_queue")
+                var legacyPlaybackQueue = try await stored(PersistedPlaybackQueue.self, named: prefix + "playback_queue")
                     .map { LegacyPlaybackQueue(queue: $0, storeName: prefix + "playback_queue") }
                 if legacyPlaybackQueue == nil, mayLoadLegacy {
-                    legacyPlaybackQueue = try stored(PersistedPlaybackQueue.self, named: "playback_queue")
+                    legacyPlaybackQueue = try await stored(PersistedPlaybackQueue.self, named: "playback_queue")
                         .map { LegacyPlaybackQueue(queue: $0, storeName: "playback_queue") }
                 }
+                var browserSession: PersistedBrowserSession?
+                if let resolvedProfileID {
+                    browserSession = try await stored(PersistedBrowserSession.self,
+                                                      named: "profile.\(resolvedProfileID.uuidString.lowercased()).browser-session")
+                }
                 return Self(
-                    plugins: try load([InstalledPlugin].self, "plugins") ?? [],
+                    plugins: try await load([InstalledPlugin].self, "plugins") ?? [],
                     library: LibraryPersistenceSnapshot(
-                        subscriptions: try load([Subscription].self, "subscriptions") ?? [],
-                        playlists: try load([Playlist].self, "playlists") ?? [],
-                        watchLater: try load([SavedVideo].self, "watch_later") ?? [],
-                        history: try load([HistoryEntry].self, "history") ?? [],
-                        feedCache: try load([String: [SavedVideo]].self, "feed_cache") ?? [:],
-                        homeCache: try load([SavedVideo].self, "home_cache") ?? []
+                        subscriptions: try await load([Subscription].self, "subscriptions") ?? [],
+                        playlists: try await load([Playlist].self, "playlists") ?? [],
+                        watchLater: try await load([SavedVideo].self, "watch_later") ?? [],
+                        history: try await load([HistoryEntry].self, "history") ?? [],
+                        feedCache: try await load([String: [SavedVideo]].self, "feed_cache") ?? [:],
+                        homeCache: try await load([SavedVideo].self, "home_cache") ?? []
                     ),
                     legacyPlaybackQueue: legacyPlaybackQueue,
-                    searchHistory: try load([String].self, "search_history") ?? [],
-                    browserSession: try resolvedProfileID.flatMap {
-                        try stored(PersistedBrowserSession.self,
-                                  named: "profile.\($0.uuidString.lowercased()).browser-session")
-                    }
+                    searchHistory: try await load([String].self, "search_history") ?? [],
+                    browserSession: browserSession
                 )
             } catch {
                 return nil

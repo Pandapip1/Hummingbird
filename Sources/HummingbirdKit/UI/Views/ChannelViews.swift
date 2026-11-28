@@ -5,9 +5,11 @@ import SwiftOpenUI
 
 @MainActor
 struct ChannelView: View {
-    let url: String
+    /// What the opener knew, drawn in the first frame while the channel loads.
+    let seed: ChannelSeed
+    let tab: TabContext
     @Environment(AppModel.self) private var app
-    @State private var loadState: LoadState = .loading
+    @State private var phase: PagePhase<ChannelSeed, Loaded>
     @State private var feed: FeedModel?
     @State private var caps = ResultCapabilities()
     /// What the feed shows. Changes only once the plugin has delivered it.
@@ -18,14 +20,22 @@ struct ChannelView: View {
     @State private var requestToken = 0
     @State private var expanded = false
 
-    enum LoadState { case loading, failed(String), loaded(PluginRuntime, ChannelInfo) }
+    struct Loaded { let runtime: PluginRuntime; let info: ChannelInfo }
+
+    init(seed: ChannelSeed, tab: TabContext) {
+        self.seed = seed
+        self.tab = tab
+        _phase = State(wrappedValue: .seeded(seed))
+    }
+
+    private var url: String { seed.url }
 
     var body: some View {
         Group {
-            switch loadState {
-            case .loading: ProgressView()
-            case .failed(let m): LoadingErrorView(message: m) { Task { await load() } }
-            case .loaded(let rt, let info): content(rt, info)
+            switch phase {
+            case .seeded(let seed): SeededLoadingPage(seed: seed).navigationTitle(seed.name ?? "Channel")
+            case .failed(_, let m): LoadingErrorView(message: m) { Task { await load() } }
+            case .loaded(let loaded): content(loaded.runtime, loaded.info)
             }
         }
         .detailNavigationStyle()
@@ -80,7 +90,7 @@ struct ChannelView: View {
                 }
 
                 if let feed {
-                    FeedGrid(feed: feed)
+                    FeedGrid(feed: feed, tab: tab)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -136,7 +146,7 @@ struct ChannelView: View {
     }
 
     private func load() async {
-        loadState = .loading
+        phase = .seeded(seed)
         do {
             let (rt, info) = try await app.platform.channel(url: url)
             var capsFailure: SourceFailure?
@@ -146,14 +156,14 @@ struct ChannelView: View {
                 capsFailure = capabilitiesFailure(rt, error)
             }
             selection = ChannelFeedSelection()
-            loadState = .loaded(rt, info)
+            phase = .loaded(Loaded(runtime: rt, info: info))
             await apply(selection, rt, info)
             // Without capabilities the feed is the plugin's default and the type and
             // sort controls are missing; say so, and offer to ask again.
             if let capsFailure, let feed {
                 feed.record(capsFailure) { await retryCapabilities(rt, info) }
             }
-        } catch { loadState = .failed(error.localizedDescription) }
+        } catch { phase = .failed(seed, error.localizedDescription) }
     }
 
     private func capabilitiesFailure(_ rt: PluginRuntime, _ error: Error) -> SourceFailure {
@@ -260,52 +270,59 @@ enum ChannelFeedPlan {
 
 @MainActor
 struct PlaylistView: View {
-    let url: String
+    /// What the opener knew, drawn in the first frame while the playlist loads.
+    let seed: PlaylistSeed
+    let tab: TabContext
     @Environment(AppModel.self) private var app
-    @State private var title = "Playlist"
-    @State private var header: ContentItem?
-    @State private var feed: FeedModel?
-    @State private var error: String?
+    @State private var phase: PagePhase<PlaylistSeed, Loaded>
     @State private var saving = false
     @State private var saveNote: String?
 
+    struct Loaded { let header: ContentItem; let feed: FeedModel }
+
+    init(seed: PlaylistSeed, tab: TabContext) {
+        self.seed = seed
+        self.tab = tab
+        _phase = State(wrappedValue: .seeded(seed))
+    }
+
     var body: some View {
         Group {
-            if let error { LoadingErrorView(message: error) { Task { await load() } } }
-            else if let feed {
-                FeedList(feed: feed, leadingIsEmpty: header == nil) {
-                    if let header {
-                        Section {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(header.name).font(.title3.bold())
-                                if let a = header.author { Text(a.name).font(.subheadline).foregroundStyle(.secondary) }
-                                if let n = header.videoCount, n >= 0 { Text("\(n) videos").font(.caption).foregroundStyle(.secondary) }
-                                Button { Task { await save(feed, header) } } label: {
-                                    Label(saving ? "Saving…" : "Save to library", systemImage: "square.and.arrow.down")
-                                }.buttonStyle(.bordered).disabled(saving)
-                                if saving { ProgressView() }
-                                if let saveNote { Text(saveNote).font(.caption).foregroundStyle(.secondary) }
-                            }
-                        }.hiddenListRowSeparator()
-                    }
-                }
-            } else { ProgressView() }
+            switch phase {
+            case .seeded(let seed): SeededLoadingPage(seed: seed)
+            case .failed(_, let message): LoadingErrorView(message: message) { Task { await load() } }
+            case .loaded(let loaded): content(loaded.header, loaded.feed)
+            }
         }
-        .navigationTitle(title)
+        .navigationTitle(phase.loaded?.header.name ?? seed.name ?? "Playlist")
         .detailNavigationStyle()
-        .browserTaskOnceVisible(id: url) { await load() }
+        .browserTaskOnceVisible(id: seed.url) { await load() }
+    }
+
+    private func content(_ header: ContentItem, _ feed: FeedModel) -> some View {
+        FeedList(feed: feed, tab: tab, leadingIsEmpty: false) {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(header.name).font(.title3.bold())
+                    if let a = header.author { Text(a.name).font(.subheadline).foregroundStyle(.secondary) }
+                    if let n = header.videoCount, n >= 0 { Text("\(n) videos").font(.caption).foregroundStyle(.secondary) }
+                    PendingButton { await save(feed, header) } label: {
+                        Label(saving ? "Saving…" : "Save to library", systemImage: "square.and.arrow.down")
+                    }.buttonStyle(.bordered)
+                    if let saveNote { Text(saveNote).font(.caption).foregroundStyle(.secondary) }
+                }
+            }.hiddenListRowSeparator()
+        }
     }
 
     private func load() async {
-        error = nil
+        phase = .seeded(seed)
         do {
-            let (rt, payload, pager) = try await app.platform.playlist(url: url)
-            header = payload.header
-            title = payload.header.name
+            let (rt, payload, pager) = try await app.platform.playlist(url: seed.url)
             let f = app.makeFeed()
-            feed = f
+            phase = .loaded(Loaded(header: payload.header, feed: f))
             await f.reload(sources: [FeedSource(runtime: rt, label: rt.config.name) { pager }])
-        } catch { self.error = error.localizedDescription }
+        } catch { phase = .failed(seed, error.localizedDescription) }
     }
 
     /// Saves the whole playlist. If part of it failed to load, nothing is saved:
@@ -321,5 +338,92 @@ struct PlaylistView: View {
         let videos = loaded.items.filter { $0.kind == .video || $0.kind == .nested }.map { SavedVideo($0) }
         app.library.createPlaylist(name: header.name, videos: videos)
         saveNote = loaded.isComplete ? "Saved \(videos.count) videos." : "Saved the first \(videos.count) videos; the playlist is longer than can be saved at once."
+    }
+}
+
+/// What a seed shows before its page has loaded.
+protocol PageSeedPreview {
+    var previewTitle: String? { get }
+    var previewImage: URL? { get }
+    var previewSubtitle: String? { get }
+    /// A round image (a channel's avatar) rather than a wide thumbnail.
+    var previewIsAvatar: Bool { get }
+}
+
+extension ChannelSeed: PageSeedPreview {
+    var previewTitle: String? { name }
+    var previewImage: URL? { thumbnail.flatMap(URL.init(string:)) }
+    var previewSubtitle: String? { subscribers.flatMap { $0 > 0 ? "\(Fmt.count($0)) subscribers" : nil } }
+    var previewIsAvatar: Bool { true }
+}
+
+extension PlaylistSeed: PageSeedPreview {
+    var previewTitle: String? { name }
+    var previewImage: URL? { thumbnail.flatMap(URL.init(string:)) }
+    var previewSubtitle: String? {
+        let count = videoCount.flatMap { $0 >= 0 ? "\($0) videos" : nil }
+        let parts = [author, count].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+    var previewIsAvatar: Bool { false }
+}
+
+/// A page whose content is still loading: what the opener already knew (its
+/// image and title) and placeholders for the rest, so the page appears at
+/// once instead of a spinner on an empty screen.
+@MainActor
+struct SeededLoadingPage<Seed: PageSeedPreview>: View {
+    let seed: Seed
+
+    var body: some View {
+        let avatar = seed.previewIsAvatar
+        List {
+            HStack(alignment: .center, spacing: 12) {
+                Group {
+                    if let image = seed.previewImage {
+                        RemoteImage(url: image, contentMode: .fill)
+                    } else {
+                        LoadingPlaceholder(height: avatar ? 64 : 72)
+                    }
+                }
+                .frame(width: avatar ? 64 : 128, height: avatar ? 64 : 72)
+                .clipShape(RoundedRectangle(cornerRadius: avatar ? 32 : 8))
+                VStack(alignment: .leading, spacing: 6) {
+                    if let name = seed.previewTitle {
+                        Text(name).font(.title3.bold()).lineLimit(2)
+                    } else {
+                        LoadingPlaceholder(width: 180, height: 20)
+                    }
+                    if let subtitle = seed.previewSubtitle {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        LoadingPlaceholder(width: 120, height: 14)
+                    }
+                }
+            }
+            .hiddenListRowSeparator()
+            FeedPlaceholderRows()
+        }
+        .listStyle(.plain)
+        .accessibilityLabel(seed.previewTitle.map { "Loading \($0)" } ?? "Loading")
+    }
+}
+
+/// Rows standing in for a feed's first page while it loads.
+@MainActor
+struct FeedPlaceholderRows: View {
+    var count = 6
+
+    var body: some View {
+        ForEach(0..<count, id: \.self) { _ in
+            HStack(spacing: 12) {
+                LoadingPlaceholder(width: 120, height: 68, cornerRadius: 8)
+                VStack(alignment: .leading, spacing: 6) {
+                    LoadingPlaceholder(height: 14)
+                    LoadingPlaceholder(width: 140, height: 12)
+                }
+            }
+            .hiddenListRowSeparator()
+        }
     }
 }

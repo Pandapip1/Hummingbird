@@ -32,9 +32,7 @@ final class PlatformService {
         // This cache can contain large plugin responses. Loading and decoding it
         // synchronously delayed iOS's first frame by several seconds.
         Task { [weak self] in
-            let read = await Task.detached(priority: .utility) { [storage] in
-                storage.read([String: CachedDetails].self, name: detailsCacheStorageName)
-            }.value
+            let read = await storage.read([String: CachedDetails].self, name: detailsCacheStorageName)
             guard let self else { return }
             let loaded: [String: CachedDetails]
             switch read {
@@ -182,10 +180,10 @@ final class PlatformService {
     /// content UI passes an explicit Route and never calls this method.
     func recognizedRoutes(for url: String) async -> [Route] {
         var matches: [Route] = []
-        if await route(url: url, check: "isContentDetailsUrl") != nil { matches.append(.content(url)) }
-        if await route(url: url, check: "isChannelUrl") != nil { matches.append(.channel(url)) }
+        if await route(url: url, check: "isContentDetailsUrl") != nil { matches.append(.content(ContentSeed(url: url))) }
+        if await route(url: url, check: "isChannelUrl") != nil { matches.append(.channel(ChannelSeed(url: url))) }
         if await route(url: url, check: "isPlaylistUrl", requires: ["getPlaylist", "isPlaylistUrl"]) != nil {
-            matches.append(.playlist(url))
+            matches.append(.playlist(PlaylistSeed(url: url)))
         }
         return matches
     }
@@ -348,10 +346,11 @@ enum Route: Hashable {
     case search
     case library
     case sources
-    case content(String)        // content details URL
-    case item(ContentItem)      // content we already have partial data for
-    case channel(String)
-    case playlist(String)
+    // Pages that load from a plugin carry what the opener already knows
+    // (RouteSeeds.swift), which the page draws in its first frame.
+    case content(ContentSeed)
+    case channel(ChannelSeed)
+    case playlist(PlaylistSeed)
     case plugin(String)
     case settings
     case syncSettings
@@ -375,7 +374,7 @@ extension Route {
         case .syncSettings: "arrow.triangle.2.circlepath"
         case .parentalControls: "lock.shield"
         case .discoverSources: "sparkle.magnifyingglass"
-        case .content, .item: "play.rectangle"
+        case .content: "play.rectangle"
         case .channel: "person.crop.square"
         case .playlist: "list.bullet.rectangle"
         case .oauthAuthorization: "person.badge.key"

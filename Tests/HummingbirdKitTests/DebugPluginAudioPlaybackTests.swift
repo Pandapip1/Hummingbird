@@ -40,7 +40,7 @@ final class DebugPluginAudioPlaybackTests: XCTestCase {
         let pager = try await runtime.pager("getHome", as: ContentItem.self)
         let item = try XCTUnwrap(pager.initial.first, "the debug plugin's home page should list the plain muxed video first")
         let detailsData = try await runtime.callRaw("getContentDetails", [item.url], kind: "details")
-        guard case .video(let details) = try PluginRuntime.decode(ContentDetails.self, from: detailsData) else {
+        guard case .video(let details) = try await PluginRuntime.decode(ContentDetails.self, from: detailsData) else {
             return XCTFail("expected video details for the debug plugin's home item")
         }
 

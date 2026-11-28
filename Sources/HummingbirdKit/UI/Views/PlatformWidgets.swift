@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftOpenUI
 import ATAppSync
 import DynamicTabbingKit
@@ -301,7 +302,7 @@ struct QRCodeScanner: View {
 }
 
 
-/// Debug builds: an invisible accessibility element naming this instance of
+/// Debug and profiling builds: an invisible accessibility element naming this instance of
 /// a page, so UI tests can check that switching tabs or opening the tab
 /// overview never rebuilds the page (which would lose its state).
 struct PageInstanceMarker: View {
@@ -309,12 +310,77 @@ struct PageInstanceMarker: View {
     @State private var instance = UUID().uuidString
 
     var body: some View {
-        #if DEBUG
+        #if DEBUG || HUMMINGBIRD_PROFILING
         Color.clear
             .frame(width: 1, height: 1)
             .accessibilityElement()
             .accessibilityIdentifier("page-instance.\(page)")
             .accessibilityLabel(instance)
+        #else
+        EmptyView()
+        #endif
+    }
+}
+
+/// Each route kind's latest time to first display, for `NavigationTimingMarker`.
+@MainActor
+@Observable
+final class NavigationTimingRecord {
+    static let shared = NavigationTimingRecord()
+    private(set) var measurements: [String: NavigationTiming.Measurement] = [:]
+
+    func record(_ route: Route, _ measurement: NavigationTiming.Measurement) {
+        measurements[route.timingKind] = measurement
+    }
+}
+
+/// Debug and profiling builds: an invisible accessibility element (`ttfd.<route kind>`)
+/// whose label is that kind of page's latest time to first display in
+/// milliseconds, so UI tests can hold every route to `NavigationTiming.budget`.
+/// Its value says when the page appeared and the main queue's next turn after
+/// that (`on-appear=… next-turn=…`), to show where the time went.
+@MainActor
+struct NavigationTimingMarker: View {
+    let kind: String
+
+    #if DEBUG || HUMMINGBIRD_PROFILING
+    private var measurement: NavigationTiming.Measurement? { NavigationTimingRecord.shared.measurements[kind] }
+    #endif
+
+    var body: some View {
+        #if DEBUG || HUMMINGBIRD_PROFILING
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityIdentifier("ttfd.\(kind)")
+            .accessibilityLabel(measurement.map { String($0.milliseconds) } ?? "")
+            .accessibilityValue(measurement.map { "on-appear=\($0.onAppear) next-turn=\($0.nextMainTurn)" } ?? "")
+        #else
+        EmptyView()
+        #endif
+    }
+}
+
+/// How many sections `SectionPreparation` has laid out.
+@MainActor
+@Observable
+final class SectionPreparationProgress {
+    var count = 0
+}
+
+/// Debug and profiling builds: an invisible accessibility element
+/// (`sections-prepared`) whose label is how many sections have been laid out
+/// ahead of time, so UI tests can confirm preparation ran before they measure
+/// a section's first opening.
+@MainActor
+struct SectionPreparationMarker: View {
+    var body: some View {
+        #if DEBUG || HUMMINGBIRD_PROFILING
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityIdentifier("sections-prepared")
+            .accessibilityLabel(String(SectionPreparation.prepared.count))
         #else
         EmptyView()
         #endif

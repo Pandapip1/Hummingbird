@@ -67,7 +67,7 @@ public enum HummingbirdDebug {
 
     /// Opens content (a URL a plugin handles) in a new tab.
     public static func open(_ url: String) {
-        model?.openInNewTab(.content(url), title: "Debug")
+        model?.openInNewTab(.content(ContentSeed(url: url)), title: "Debug")
     }
 
     /// Where MetricKit reports are kept, newest first.

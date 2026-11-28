@@ -63,13 +63,17 @@ private struct TimingLaunchModifier: ViewModifier {
     @State private var opened = false
 
     func body(content: Content) -> some View {
-        content.onChange(of: SectionPreparation.prepared.count, initial: true) { _, count in
-            guard !opened, let route = TimingLaunch.requested, count >= AppSection.allCases.count else { return }
-            opened = true
-            Task {
-                try? await Task.sleep(for: .seconds(1))
-                TimingLaunch.open(route, in: app)
-            }
+        content
+            .onAppear { openIfReady(SectionPreparation.prepared.count) }
+            .onChange(of: SectionPreparation.prepared.count) { _, count in openIfReady(count) }
+    }
+
+    private func openIfReady(_ preparedCount: Int) {
+        guard !opened, let route = TimingLaunch.requested, preparedCount >= AppSection.allCases.count else { return }
+        opened = true
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            TimingLaunch.open(route, in: app)
         }
     }
 }

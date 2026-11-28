@@ -1,4 +1,5 @@
 import Foundation
+import PlatformSupport
 import os
 import SwiftOpenUI
 
@@ -49,7 +50,7 @@ enum TimingLaunch {
         let line = "\(route.timingKind) ms=\(measurement.milliseconds) on-appear=\(measurement.onAppear) next-turn=\(measurement.nextMainTurn)\n"
         do {
             try FileManager.default.createDirectory(at: resultURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(line.utf8).write(to: resultURL, options: .atomic)
+            try AtomicFile.write(Data(line.utf8), to: resultURL)
         } catch {
             Logger.performance.error("timing launch result not written: \(error.localizedDescription, privacy: .public)")
         }

@@ -13,6 +13,9 @@ enum DebugScene: String, CaseIterable, Sendable {
     case playerSeek = "player-seek"
     /// An install preview with many allowed URLs.
     case installPreview = "install-preview"
+    /// One script run through the plugin host this platform uses (its own process where there
+    /// is one), with the result shown and logged as `plugin_host_probe`.
+    case pluginHost = "plugin-host"
 
     static let environmentKey = "HUMMINGBIRD_DEBUG_SCENE"
 }
@@ -20,4 +23,5 @@ enum DebugScene: String, CaseIterable, Sendable {
 /// Accessibility identifiers UI tests find elements by.
 enum UITestIdentifier {
     static func installPreviewURL(_ index: Int) -> String { "install-preview-url-\(index)" }
+    static let pluginHostResult = "plugin-host-result"
 }

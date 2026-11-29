@@ -161,6 +161,7 @@ struct DebugSceneSelection<Content: View>: View {
             #endif
         case .playerSeek: SeekDebugScene()
         case .installPreview: InstallPreviewDebugScene()
+        case .pluginHost: PluginHostDebugScene()
         case nil: content
         }
     }

@@ -168,6 +168,7 @@ struct DebugSceneSelection<Content: View>: View {
             #else
             content
             #endif
+        case .pluginHost: PluginHostDebugScene()
         case nil: content
         }
     }

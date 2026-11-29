@@ -1,4 +1,6 @@
 import Foundation
+import PluginEngine
+import os
 import SwiftOpenUI
 import ATAppSync
 
@@ -148,6 +150,36 @@ struct InstallPreviewDebugScene: View {
         }
     }
 }
+/// `HUMMINGBIRD_DEBUG_SCENE=plugin-host`: runs one script through the plugin host the app uses
+/// (on macOS its XPC service, on Linux its own binary as a child), so a launch shows whether
+/// plugins can run at all.
+@MainActor
+struct PluginHostDebugScene: View {
+    @State private var result = "Running…"
+
+    var body: some View {
+        Text(result)
+            .accessibilityIdentifier(UITestIdentifier.pluginHostResult)
+            .padding()
+            .task {
+                result = await Task.detached(priority: .userInitiated) { Self.probe() }.value
+            }
+    }
+
+    nonisolated private static func probe() -> String {
+        let outcome: String
+        do {
+            let context = try PluginExecutionLimits.makeEngine().makeContext { _, _, _ in "" }
+            defer { context.close() }
+            outcome = "result \(try context.evaluate("6 * 7", name: "probe") ?? "nil")"
+        } catch {
+            outcome = "failed \(error)"
+        }
+        Logger.plugin.notice("plugin_host_probe \(outcome, privacy: .public)")
+        return outcome
+    }
+}
+
 /// UI tests of the surface handover (`HUMMINGBIRD_DEBUG_SCENE=player-fullscreen`):
 /// a real player with the real surfaces and controls, playing a clip
 /// generated on the device, so no plugin or network is involved. The clip

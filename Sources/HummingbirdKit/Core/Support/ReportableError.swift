@@ -16,7 +16,13 @@ struct ReportableError: Sendable {
         self.error = error
     }
 
-    var localizedDescription: String { error.localizedDescription }
+    /// The text to show.
+    var message: String { error.localizedDescription }
+
+    /// The text to show for `error`; nil for a cancellation, which shows
+    /// nothing. Views show error text only through this (or `message`):
+    /// `ErrorTextLintTests` rejects raw `localizedDescription` in the UI.
+    static func message(for error: any Error) -> String? { ReportableError(error)?.message }
 
     static func isCancellation(_ error: any Error) -> Bool {
         if error is CancellationError { return true }

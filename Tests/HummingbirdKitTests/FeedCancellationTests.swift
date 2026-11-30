@@ -106,7 +106,7 @@ final class FeedCancellationTests: XCTestCase {
         let rt = PluginRuntime(approval: testLoadApproval(config), config: config,
                                script: try ScriptSignature.check(channelScript, for: config),
                                settings: [:], auth: nil, captcha: nil)
-        let feed = FeedModel { error, _ in error.localizedDescription }
+        let feed = FeedModel { error, _ in error.message }
         let source = FeedSource(runtime: rt, label: "Fake", key: "fake") {
             try await rt.pager("getChannelContents", ["https://fake.test/one", NSNull(), NSNull(), NSNull()],
                                as: ContentItem.self)

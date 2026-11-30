@@ -488,8 +488,7 @@ final class AVMediaBackend: MediaBackend {
                 let uriHost = event.uri.flatMap { URL(string: $0)?.host } ?? ""
                 Logger.avPlayer.error("error_log httpStatus=\(event.errorStatusCode) uriHost=\(LogRedaction.redact(uriHost), privacy: .public) server=\(event.serverAddress ?? "") comment=\(event.errorComment ?? "")")
             }
-            if status == .failed, let error = item?.error as NSError? {
-                let message = error.localizedDescription
+            if status == .failed, let error = item?.error as NSError?, let message = ReportableError.message(for: error) {
                 let unplayable = Self.isUnplayable(error)
                 Task { @MainActor in
                     if unplayable { self?.onUnplayableMedia?(message) } else { self?.onFailure?(message) }

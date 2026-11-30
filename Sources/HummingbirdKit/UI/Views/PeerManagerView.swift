@@ -268,13 +268,13 @@ struct SyncSettingsView: View {
         catch {
             // Cancelled because the page was hidden: not a failure, and the
             // list reloads when the page is shown again.
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
+            if let message = ReportableError.message(for: error) { errorMessage = message }
         }
     }
 
     private func verify(_ value: String) async {
         guard let code = AppSyncPeerVerificationCode(rawValue: value) else {
-            errorMessage = AppSyncPeerVerificationError.invalidCode.localizedDescription
+            errorMessage = ReportableError.message(for: AppSyncPeerVerificationError.invalidCode)
             return
         }
         isLoading = true
@@ -282,13 +282,13 @@ struct SyncSettingsView: View {
         do {
             try await app.profileAccount.verifyPeer(code)
             await reload()
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = ReportableError.message(for: error) }
     }
 
     private func compareEmoji(with peer: AppSyncPeerTrustSummary) async {
         errorMessage = nil
         do { try await app.profileAccount.startVerification(with: peer) }
-        catch { errorMessage = error.localizedDescription }
+        catch { errorMessage = ReportableError.message(for: error) }
     }
 
     private func distrust(_ summary: AppSyncPeerTrustSummary) async {
@@ -297,7 +297,7 @@ struct SyncSettingsView: View {
         do {
             try await app.profileAccount.distrustPeer(summary.peer)
             await reload()
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = ReportableError.message(for: error) }
     }
 }
 

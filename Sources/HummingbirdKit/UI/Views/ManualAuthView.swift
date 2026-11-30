@@ -123,7 +123,7 @@ private final class CredentialPairingModel {
         }
         defer { permissions.recordUse(of: .localNetwork) }
         do { request = try await receiver.start() }
-        catch { self.error = error.localizedDescription; self.receiver = nil }
+        catch { self.error = ReportableError.message(for: error); self.receiver = nil }
     }
 
     func stop() {

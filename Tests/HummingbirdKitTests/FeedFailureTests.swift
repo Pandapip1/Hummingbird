@@ -151,7 +151,7 @@ final class FeedFailureTests: XCTestCase {
 
     @MainActor
     private func makeFeed() -> FeedModel {
-        FeedModel { error, _ in error.localizedDescription }
+        FeedModel { error, _ in error.message }
     }
 
     private func channelRuntime() throws -> PluginRuntime {

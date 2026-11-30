@@ -163,12 +163,14 @@ struct ChannelView: View {
             if let capsFailure, let feed {
                 feed.record(capsFailure) { await retryCapabilities(rt, info) }
             }
-        } catch { phase = .failed(seed, error.localizedDescription) }
+        } catch { if let message = ReportableError.message(for: error) { phase = .failed(seed, message) } }
     }
 
-    private func capabilitiesFailure(_ rt: PluginRuntime, _ error: Error) -> SourceFailure {
-        .record(pluginID: rt.id, sourceKey: "\(rt.id)|capabilities", label: rt.config.name,
-                message: error.localizedDescription, stage: .capabilities)
+    private func capabilitiesFailure(_ rt: PluginRuntime, _ error: Error) -> SourceFailure? {
+        ReportableError.message(for: error).map {
+            .record(pluginID: rt.id, sourceKey: "\(rt.id)|capabilities", label: rt.config.name,
+                    message: $0, stage: .capabilities)
+        }
     }
 
     private func retryCapabilities(_ rt: PluginRuntime, _ info: ChannelInfo) async -> SourceFailure? {
@@ -322,7 +324,7 @@ struct PlaylistView: View {
             let f = app.makeFeed()
             phase = .loaded(Loaded(header: payload.header, feed: f))
             await f.reload(sources: [FeedSource(runtime: rt, label: rt.config.name) { pager }])
-        } catch { phase = .failed(seed, error.localizedDescription) }
+        } catch { if let message = ReportableError.message(for: error) { phase = .failed(seed, message) } }
     }
 
     /// Saves the whole playlist. If part of it failed to load, nothing is saved:

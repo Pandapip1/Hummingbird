@@ -37,7 +37,7 @@ struct PendingToggle<Label: View>: View {
                     applying = true
                     failure = nil
                     Task {
-                        do { try await apply(value) } catch { failure = error.localizedDescription }
+                        do { try await apply(value) } catch { failure = ReportableError.message(for: error) }
                         applying = false
                     }
                 }), label: label)
@@ -68,7 +68,7 @@ struct PendingPicker<Options: View>: View {
                     applying = true
                     failure = nil
                     Task {
-                        do { try await apply(value) } catch { failure = error.localizedDescription }
+                        do { try await apply(value) } catch { failure = ReportableError.message(for: error) }
                         applying = false
                     }
                 }), content: options)
@@ -118,7 +118,7 @@ struct PendingTextField: View {
         applying = true
         failure = nil
         Task {
-            do { try await apply(value) } catch { failure = error.localizedDescription }
+            do { try await apply(value) } catch { failure = ReportableError.message(for: error) }
             // Either way the field shows the text in effect.
             draft = nil
             applying = false
@@ -184,7 +184,7 @@ struct PendingButton<Label: View>: View {
                     running = true
                     failure = nil
                     Task {
-                        do { try await action() } catch { failure = error.localizedDescription }
+                        do { try await action() } catch { failure = ReportableError.message(for: error) }
                         running = false
                     }
                 } label: { label() }

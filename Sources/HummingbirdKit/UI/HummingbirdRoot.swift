@@ -241,7 +241,7 @@ struct FullscreenHandoverDebugScene: View {
             if !player.isPlaying { player.togglePlayback() }
             status = "loaded"
         } catch {
-            status = "failed: \(error.localizedDescription)"
+            status = ReportableError.message(for: error).map { "failed: \($0)" } ?? "cancelled"
         }
     }
 }

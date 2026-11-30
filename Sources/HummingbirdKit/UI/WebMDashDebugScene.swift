@@ -105,7 +105,7 @@ struct WebMDashDebugScene: View {
             if !player.isPlaying { player.togglePlayback() }
             status = "paused"
         } catch {
-            status = "failed: \(error.localizedDescription)"
+            status = ReportableError.message(for: error).map { "failed: \($0)" } ?? "cancelled"
         }
     }
 }

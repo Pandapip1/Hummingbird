@@ -61,7 +61,7 @@ public struct PreparedHummingbirdRoot: View {
                                     credentialsLocked = false
                                     unlockFailure = nil
                                 } catch {
-                                    unlockFailure = error.localizedDescription
+                                    unlockFailure = ReportableError.message(for: error)
                                 }
                             }
                             .buttonStyle(.borderedProminent)

@@ -308,7 +308,7 @@ struct AddSourceSheet: View {
         defer { working = false }
         do { preview = try await app.plugins.prepareInstall(from: urlText) }
         catch InstallError.policy(let refused) { refusal = refused }
-        catch { errorText = error.localizedDescription }
+        catch { errorText = ReportableError.message(for: error) }
     }
 
     private func install() {
@@ -471,7 +471,7 @@ struct PluginDetailView: View {
     private func update() async {
         working = true; defer { working = false }
         do { try await app.plugins.update(pluginID); updateMessage = "Updated." }
-        catch { updateMessage = error.localizedDescription }
+        catch { updateMessage = ReportableError.message(for: error) }
     }
 
     private func checkForUpdate() async {
@@ -484,7 +484,7 @@ struct PluginDetailView: View {
                 updateMessage = "This source is up to date."
             }
         } catch {
-            updateMessage = error.localizedDescription
+            updateMessage = ReportableError.message(for: error)
         }
     }
 
@@ -816,7 +816,7 @@ private struct PerformanceReportsSection: View {
         let destination = destination
         Task {
             do { exportURL = try await store.exportBundle(to: destination) }
-            catch { exportFailure = "Couldn't export the reports: \(error.localizedDescription)" }
+            catch { exportFailure = ReportableError.message(for: error).map { "Couldn't export the reports: \($0)" } }
             preparing = false
         }
     }
@@ -831,7 +831,7 @@ private struct PerformanceReportsSection: View {
         let destination = destination
         Task {
             do { try await store.clear(exportDirectory: destination) }
-            catch { clearFailure = "Couldn't clear the reports: \(error.localizedDescription)" }
+            catch { clearFailure = ReportableError.message(for: error).map { "Couldn't clear the reports: \($0)" } }
             exportURL = nil
             await refresh()
             clearing = false
@@ -986,7 +986,7 @@ private struct LocalNetworkApprovalsSection: View {
             try app.plugins.approveLocalAddress(pluginID: pluginID, host: host, port: port, cidr: typedAddress)
             typedHost = ""; typedAddress = ""; typedError = nil
         } catch {
-            typedError = error.localizedDescription
+            typedError = ReportableError.message(for: error)
         }
     }
 }

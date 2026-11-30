@@ -120,7 +120,7 @@ private struct PeerVerificationSheet: View {
         error = nil
         Task {
             defer { working = false }
-            do { try await action() } catch { self.error = error.localizedDescription }
+            do { try await action() } catch { self.error = ReportableError.message(for: error) }
         }
     }
 }

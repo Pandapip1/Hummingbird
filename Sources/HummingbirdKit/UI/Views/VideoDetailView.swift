@@ -508,7 +508,7 @@ private struct CommentsSection: View {
         .task {
             do {
                 if let p = try await app.platform.comments(runtime: runtime, details: details) { pager = p; comments = p.initial }
-            } catch { message = app.platform.surface(error, pluginID: runtime.id) }
+            } catch { message = ReportableError(error).map { app.platform.surface($0, pluginID: runtime.id) } }
             loading = false
         }
     }

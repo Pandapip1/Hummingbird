@@ -20,6 +20,11 @@ final class SubscriptionFeed {
     fileprivate var hasMoreToShow: Bool { visibleCount < items.count }
     fileprivate func showMore() { visibleCount += 30 }
 
+    /// The feed's items as data, always with the channels that failed.
+    var content: FeedModel.Content {
+        FeedModel.Content(failures: failures, items: items, isComplete: failures.isEmpty)
+    }
+
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let plugins: PluginManager
     @ObservationIgnored private let platform: PlatformService
@@ -33,8 +38,22 @@ final class SubscriptionFeed {
         items = Self.merge(library.feedCache.values.flatMap { $0 }.map { ContentItem(saved: $0) })
     }
 
+    /// The refresh in progress. It belongs to the feed, not to whoever asked:
+    /// a page that goes away, or a pull to refresh that ends, doesn't stop it.
+    @ObservationIgnored private var running: Task<Void, Never>?
+
+    /// Refreshes the feed; a call while a refresh runs waits for that one.
     func refresh() async {
-        guard !isRefreshing else { return }
+        if let running { return await running.value }
+        let task = Task { [self] in
+            await load()
+            running = nil
+        }
+        running = task
+        await task.value
+    }
+
+    private func load() async {
         isRefreshing = true
         failures = []
         defer { isRefreshing = false }
@@ -54,19 +73,14 @@ final class SubscriptionFeed {
         }
 
         var fetched: [ContentItem] = []
-        await withTaskGroup(of: (Subscription, Result<[ContentItem], Error>).self) { group in
+        await withTaskGroup(of: (Subscription, SourceAttempt<[ContentItem]>).self) { group in
             var iterator = jobs.makeIterator()
-            var running = 0
             func addNext() {
                 guard let sub = iterator.next() else { return }
-                running += 1
-                group.addTask { [self] in
-                    do { return (sub, .success(try await fetchChannel(sub))) } catch { return (sub, .failure(error)) }
-                }
+                group.addTask { [self] in (sub, await attempt { try await self.fetchChannel(sub) }) }
             }
             for _ in 0..<Self.maxConcurrent { addNext() }
             for await (sub, result) in group {
-                running -= 1
                 switch result {
                 case .success(let list):
                     fetched.append(contentsOf: list)
@@ -75,6 +89,8 @@ final class SubscriptionFeed {
                 case .failure(let e):
                     failures.append(failure(sub, e))
                     // Fall back to whatever we last saw for this channel.
+                    cached.append(contentsOf: (library.feedCache[sub.channelURL] ?? []).map { ContentItem(saved: $0) })
+                case .cancelled:
                     cached.append(contentsOf: (library.feedCache[sub.channelURL] ?? []).map { ContentItem(saved: $0) })
                 }
                 addNext()
@@ -86,7 +102,7 @@ final class SubscriptionFeed {
         lastRefresh = Date()
     }
 
-    private func failure(_ sub: Subscription, _ error: Error) -> SourceFailure {
+    private func failure(_ sub: Subscription, _ error: ReportableError) -> SourceFailure {
         .record(pluginID: sub.pluginId, sourceKey: sub.channelURL, label: sub.name,
                 message: platform.surface(error, pluginID: sub.pluginId), stage: .firstPage)
     }
@@ -98,21 +114,34 @@ final class SubscriptionFeed {
               let sub = library.subscriptions.first(where: { $0.channelURL == failed.sourceKey }) else { return }
         retrying.insert(failed.id)
         defer { retrying.remove(failed.id) }
-        do {
-            let list = try await fetchChannel(sub)
+        switch await attempt({ [self] in try await self.fetchChannel(sub) }) {
+        case .success(let list):
             library.updateSubscription(sub.channelURL, fetched: Date(), newest: list.compactMap(\.datetime).max(),
                                        cache: Array(list.prefix(30).map { SavedVideo($0) }))
             library.persistSubscriptionState()
             items = Self.merge(list + items)
             failures.removeAll { $0.id == failed.id }
-        } catch {
+        case .failure(let error):
             let again = failure(sub, error)
             if let i = failures.firstIndex(where: { $0.id == failed.id }) { failures[i] = again }
+        case .cancelled:
+            break
+        }
+    }
+
+    /// First page(s) of one channel. A call the plugin's session ended under
+    /// it (the plugin restarted for new settings, credentials or policy, or
+    /// another call's reload) reports a cancellation although nobody
+    /// cancelled it: that one is asked again, of the plugin as it is now.
+    func fetchChannel(_ sub: Subscription) async throws -> [ContentItem] {
+        do { return try await fetchChannelOnce(sub) }
+        catch is CancellationError where !Task.isCancelled {
+            return try await fetchChannelOnce(sub)
         }
     }
 
     /// First page(s) of one channel, newest first. Plugins that cannot mix content types get one call per type.
-    func fetchChannel(_ sub: Subscription) async throws -> [ContentItem] {
+    private func fetchChannelOnce(_ sub: Subscription) async throws -> [ContentItem] {
         guard let rt = await plugins.runtime(for: sub.pluginId) else { throw PluginError.notInstalled }
         try await rt.enable()
         let caps = try await platform.channelCapabilities(rt)

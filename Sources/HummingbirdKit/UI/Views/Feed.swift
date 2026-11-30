@@ -11,8 +11,19 @@ import SwiftOpenUI
 // failure sits unseen below them (the Twitch search bug: its error was listed
 // after YouTube's endless results).
 
-private func capture<T: Sendable>(_ op: @Sendable () async throws -> T) async -> Result<T, Error> {
-    do { return .success(try await op()) } catch { return .failure(error) }
+/// How one source's request ended. Being cancelled is its own outcome, not a
+/// failure: a feed never shows it.
+enum SourceAttempt<T: Sendable>: Sendable {
+    case success(T)
+    case failure(ReportableError)
+    case cancelled
+}
+
+func attempt<T: Sendable>(_ op: @Sendable () async throws -> T) async -> SourceAttempt<T> {
+    do { return .success(try await op()) } catch {
+        guard let reportable = ReportableError(error) else { return .cancelled }
+        return .failure(reportable)
+    }
 }
 
 // MARK: - Failures
@@ -128,6 +139,8 @@ enum FeedReloadOutcome: Sendable, Equatable {
     case failed
     /// A newer reload started before this one finished; its result was dropped.
     case superseded
+    /// The reload was stopped (the page went away); the feed keeps what it showed.
+    case cancelled
 }
 
 struct FeedSource: Sendable {
@@ -179,11 +192,11 @@ final class FeedModel {
     @ObservationIgnored private var seen = Set<String>()
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var retryActions: [String: @MainActor () async -> Void] = [:]
-    @ObservationIgnored private let report: (Error, PluginRuntime) -> String
+    @ObservationIgnored private let report: (ReportableError, PluginRuntime) -> String
     @ObservationIgnored private let didUpdate: (([ContentItem]) -> Void)?
 
     init(initialItems: [ContentItem] = [],
-         report: @escaping (Error, PluginRuntime) -> String,
+         report: @escaping (ReportableError, PluginRuntime) -> String,
          didUpdate: (([ContentItem]) -> Void)? = nil) {
         self.items = initialItems
         self.seen = Set(initialItems.map(\.id))
@@ -224,9 +237,9 @@ final class FeedModel {
         generation &+= 1
         let current = generation
         isLoading = true
-        var results: [(Int, Result<PluginPager<ContentItem>, Error>)] = []
-        await withTaskGroup(of: (Int, Result<PluginPager<ContentItem>, Error>).self) { group in
-            for (i, s) in sources.enumerated() { group.addTask { (i, await capture { try await s.open() }) } }
+        var results: [(Int, SourceAttempt<PluginPager<ContentItem>>)] = []
+        await withTaskGroup(of: (Int, SourceAttempt<PluginPager<ContentItem>>).self) { group in
+            for (i, s) in sources.enumerated() { group.addTask { (i, await attempt { try await s.open() }) } }
             for await r in group { results.append(r) }
         }
         guard current == generation else { return .superseded }
@@ -234,6 +247,7 @@ final class FeedModel {
 
         var opened: [Feeder] = []
         var newFailures: [(FeedSource, SourceFailure)] = []
+        var cancelled = 0
         for (i, r) in results {
             switch r {
             case .success(let p): opened.append(Feeder(source: sources[i], pager: p))
@@ -241,9 +255,16 @@ final class FeedModel {
                 newFailures.append((sources[i], .record(pluginID: sources[i].runtime.id, sourceKey: sources[i].key,
                                                         label: sources[i].label, message: report(e, sources[i].runtime),
                                                         stage: .firstPage, sensitiveTerms: sources[i].sensitiveTerms)))
+            case .cancelled:
+                cancelled += 1
             }
         }
 
+        // Stopped part way (the page went away): what is shown stays as it was.
+        if cancelled > 0 && opened.isEmpty && newFailures.isEmpty {
+            isLoading = false
+            return .cancelled
+        }
         retryActions = [:]
         let outcome: FeedReloadOutcome
         if opened.isEmpty && !sources.isEmpty {
@@ -302,11 +323,11 @@ final class FeedModel {
         isLoading = true
         // Newest-first merging only needs the sources whose held-back items ran out.
         let due = feeders.filter { $0.hasMore && !$0.stalled && (order == .interleaved || $0.buffer.isEmpty) }
-        var results: [(Int, Result<[ContentItem], Error>)] = []
-        await withTaskGroup(of: (Int, Result<[ContentItem], Error>).self) { group in
+        var results: [(Int, SourceAttempt<[ContentItem]>)] = []
+        await withTaskGroup(of: (Int, SourceAttempt<[ContentItem]>).self) { group in
             for (i, feeder) in due.enumerated() {
                 let pager = feeder.pager
-                group.addTask { (i, await capture { try await pager.next() }) }
+                group.addTask { (i, await attempt { try await pager.next() }) }
             }
             for await r in group { results.append(r) }
         }
@@ -321,6 +342,8 @@ final class FeedModel {
                 pages.append((feeder, page))
             case .failure(let e):
                 stall(feeder, error: e)
+            case .cancelled:
+                break
             }
         }
         place(pages)
@@ -342,7 +365,7 @@ final class FeedModel {
         if failure.stage == .nextPage, let feeder = feeders.first(where: { $0.source.key == failure.sourceKey }) {
             let current = generation
             let pager = feeder.pager
-            switch await capture({ try await pager.next() }) {
+            switch await attempt({ try await pager.next() }) {
             case .success(let page):
                 guard current == generation else { return }
                 feeder.stalled = false
@@ -352,6 +375,8 @@ final class FeedModel {
             case .failure(let e):
                 guard current == generation else { return }
                 stall(feeder, error: e)
+            case .cancelled:
+                return
             }
             updateHasMore()
         }
@@ -374,7 +399,7 @@ final class FeedModel {
     private func reopen(_ source: FeedSource) async {
         let current = generation
         let failureID = "\(source.key)|\(SourceFailure.Stage.firstPage.rawValue)"
-        switch await capture({ try await source.open() }) {
+        switch await attempt({ try await source.open() }) {
         case .success(let pager):
             guard current == generation else { return }
             let feeder = Feeder(source: source, pager: pager)
@@ -387,11 +412,13 @@ final class FeedModel {
             replaceFailure(.record(pluginID: source.runtime.id, sourceKey: source.key, label: source.label,
                                    message: report(e, source.runtime), stage: .firstPage,
                                    sensitiveTerms: source.sensitiveTerms))
+        case .cancelled:
+            return
         }
         updateHasMore()
     }
 
-    private func stall(_ feeder: Feeder, error: Error) {
+    private func stall(_ feeder: Feeder, error: ReportableError) {
         feeder.stalled = true
         replaceFailure(.record(pluginID: feeder.source.runtime.id, sourceKey: feeder.source.key,
                                label: feeder.source.label, message: report(error, feeder.source.runtime),

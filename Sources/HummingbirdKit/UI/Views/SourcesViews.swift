@@ -504,7 +504,7 @@ struct PluginDetailView: View {
                 added += 1
             }
             libraryMessage = "Imported \(added) subscription\(added == 1 ? "" : "s")."
-        } catch { libraryMessage = app.platform.surface(error, pluginID: pluginID) }
+        } catch { libraryMessage = ReportableError(error).map { app.platform.surface($0, pluginID: pluginID) } }
     }
 
     private func importPlaylists() async {
@@ -526,7 +526,7 @@ struct PluginDetailView: View {
                 count += 1
             }
             libraryMessage = "Imported \(count) playlist\(count == 1 ? "" : "s")."
-        } catch { libraryMessage = app.platform.surface(error, pluginID: pluginID) }
+        } catch { libraryMessage = ReportableError(error).map { app.platform.surface($0, pluginID: pluginID) } }
     }
 }
 

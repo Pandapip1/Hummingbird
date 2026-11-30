@@ -22,7 +22,7 @@ public enum CredentialStorageDecision: Equatable, Sendable {
             let candidates = try store.migrationCandidates()
             return candidates.isEmpty ? nil : .migration(count: candidates.count)
         } catch {
-            return .migrationCheckFailed(error.localizedDescription)
+            return ReportableError.message(for: error).map { .migrationCheckFailed($0) }
         }
     }
 }
@@ -33,7 +33,7 @@ enum LoginKeychainFallbackText {
     static func unavailable(_ error: CredentialVaultError) -> String {
         "Hummingbird keeps your AT Protocol sign-in, sync keys and plugin sign-ins in the protected "
             + "data-protection keychain. This copy of Hummingbird can’t use it — macOS reported "
-            + "“\(error.localizedDescription)”. That happens when the app isn’t signed by an Apple "
+            + "“\(ReportableError.message(for: error) ?? "")”. That happens when the app isn’t signed by an Apple "
             + "development team, for example when it’s built from source."
     }
 
@@ -156,8 +156,9 @@ public struct CredentialStorageDecisionView: View {
                     switch result {
                     case .success: onResolved()
                     case .failure(let error):
-                        failure = "Some credentials couldn’t be moved and were left in the login keychain: "
-                            + error.localizedDescription
+                        failure = ReportableError.message(for: error).map {
+                            "Some credentials couldn’t be moved and were left in the login keychain: " + $0
+                        }
                     }
                 }
             }
@@ -241,8 +242,9 @@ struct CredentialStorageSettingsSection: View {
             changed("Hummingbird’s items were deleted from the login keychain. Quit and reopen Hummingbird to "
                     + "apply this change.")
         } catch {
+            guard let reason = ReportableError.message(for: error) else { return }
             changed("Hummingbird stopped using the login keychain, but couldn’t delete all of its items there: "
-                    + error.localizedDescription)
+                    + reason)
         }
     }
 
@@ -252,8 +254,8 @@ struct CredentialStorageSettingsSection: View {
             changed("Moved \(count) item\(count == 1 ? "" : "s") to the protected keychain and deleted the "
                     + "login-keychain copies.")
         } catch {
-            changed("Some credentials couldn’t be moved and were left in the login keychain: "
-                    + error.localizedDescription)
+            guard let reason = ReportableError.message(for: error) else { return }
+            changed("Some credentials couldn’t be moved and were left in the login keychain: " + reason)
         }
     }
 
@@ -290,11 +292,11 @@ struct CredentialStorageSettingsSection: View {
         switch status {
         case .dataProtection, .loginKeychainFallback: nil
         case .fallbackConsentRequired(let error):
-            CredentialStoreAccessError.fallbackConsentRequired(error).localizedDescription
+            ReportableError.message(for: CredentialStoreAccessError.fallbackConsentRequired(error))
         case .fallbackDeclined(let error):
-            CredentialStoreAccessError.fallbackDeclined(error).localizedDescription
+            ReportableError.message(for: CredentialStoreAccessError.fallbackDeclined(error))
         case .unavailable(let error):
-            CredentialStoreAccessError.protectedStoreUnavailable(error).localizedDescription
+            ReportableError.message(for: CredentialStoreAccessError.protectedStoreUnavailable(error))
         }
     }
 

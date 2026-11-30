@@ -46,11 +46,11 @@ final class ModelAndLogicTests: XCTestCase {
     }
 
     @MainActor
-    func testLoginRequiredErrorRequestsLoginForItsPlugin() {
+    func testLoginRequiredErrorRequestsLoginForItsPlugin() throws {
         let model = makeTestAppModel()
 
         _ = model.platform.surface(
-            PluginError.loginRequired("Sign in required"),
+            try XCTUnwrap(ReportableError(PluginError.loginRequired("Sign in required"))),
             pluginID: "nebula"
         )
 

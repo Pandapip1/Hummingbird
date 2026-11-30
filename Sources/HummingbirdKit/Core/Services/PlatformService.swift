@@ -54,7 +54,8 @@ final class PlatformService {
     // MARK: errors
 
     /// Records login / captcha demands so the UI can offer the right flow. Returns a message for display.
-    func surface(_ error: Error, pluginID: String) -> String {
+    func surface(_ reportable: ReportableError, pluginID: String) -> String {
+        let error = reportable.error
         if let e = error as? PluginError {
             switch e {
             case .captchaRequired(let url, let body):
@@ -68,12 +69,22 @@ final class PlatformService {
     }
 
     /// Runs `op`; if the plugin asks to be reloaded, restarts it (exposing `__reloadData`) and tries once more.
+    /// A call whose session another call's reload ended (it reports a cancellation although
+    /// its own task wasn't cancelled) is tried once more too, in the restarted session.
     func withReload<T>(_ rt: PluginRuntime, _ op: () async throws -> T) async throws -> T {
         do { return try await op() }
         catch let PluginError.reloadRequired(_, data) {
             await rt.reload(reloadData: data)
             return try await op()
+        } catch is CancellationError where !Task.isCancelled {
+            Logger.plugin.notice("call_session_ended_retry plugin=\(rt.id, privacy: .public)")
+            return try await op()
         }
+    }
+
+    /// Tells the user about `error` unless it is a cancellation (see `surface`).
+    private func note(_ error: any Error, pluginID: String) {
+        if let reportable = ReportableError(error) { _ = surface(reportable, pluginID: pluginID) }
     }
 
     // MARK: URL routing
@@ -108,7 +119,7 @@ final class PlatformService {
             detailsCache = Self.trimmedDetailsCache(detailsCache)
             scheduleDetailsCacheSave()
             return (rt, try await PluginRuntime.decodeOffMain(ContentDetails.self, from: data))
-        } catch { _ = surface(error, pluginID: rt.id); throw error }
+        } catch { note(error, pluginID: rt.id); throw error }
     }
 
     private static func milliseconds(_ duration: Duration) -> Int64 {
@@ -163,7 +174,7 @@ final class PlatformService {
         do {
             let info = try await withReload(rt) { try await rt.call("getChannel", [url], as: ChannelInfo.self) }
             return (rt, info)
-        } catch { _ = surface(error, pluginID: rt.id); throw error }
+        } catch { note(error, pluginID: rt.id); throw error }
     }
 
     func playlist(url: String) async throws -> (PluginRuntime, PlaylistDetailsPayload, PluginPager<ContentItem>) {
@@ -173,7 +184,7 @@ final class PlatformService {
             let data = try await withReload(rt) { try await rt.callRaw("getPlaylist", [url], kind: "playlist") }
             let payload = try await PluginRuntime.decodeOffMain(PlaylistDetailsPayload.self, from: data)
             return (rt, payload, PluginPager(runtime: rt, payload: payload.contents))
-        } catch { _ = surface(error, pluginID: rt.id); throw error }
+        } catch { note(error, pluginID: rt.id); throw error }
     }
 
     /// Resolves intent only at the manual URL-entry boundary. Navigation from
@@ -199,7 +210,7 @@ final class PlatformService {
         var caps = ResultCapabilities()
         if rt.has(method) {
             do { caps = try await rt.call(method, [], as: ResultCapabilities.self) }
-            catch { _ = surface(error, pluginID: rt.id); throw error }
+            catch { note(error, pluginID: rt.id); throw error }
         }
         capabilityCache[key] = caps
         return caps
@@ -260,7 +271,7 @@ final class PlatformService {
         guard hasSourceCall else { return nil }
         do {
             return try await rt.pager("getContentRecommendations", [details.item.url, NSNull()], as: ContentItem.self)
-        } catch { _ = surface(error, pluginID: rt.id); throw error }
+        } catch { note(error, pluginID: rt.id); throw error }
     }
 
     func comments(runtime rt: PluginRuntime, details: VideoDetails) async throws -> PluginPager<PluginComment>? {
@@ -293,8 +304,9 @@ final class PlatformService {
                     return (rt, channel)
                 })
             } catch {
+                guard let reportable = ReportableError(error) else { continue }
                 out.failures.append(.record(pluginID: p.id, label: p.config.name,
-                                            message: surface(error, pluginID: p.id), stage: .channels,
+                                            message: surface(reportable, pluginID: p.id), stage: .channels,
                                             sensitiveTerms: [query]))
             }
         }
@@ -318,9 +330,9 @@ final class PlatformService {
                 guard runtime.has("searchSuggestions") else { continue }
                 values = try await runtime.call("searchSuggestions", [query], as: [PluginLine].self).map(\.text)
             } catch {
-                guard !Task.isCancelled else { return SuggestionSearch() }
+                guard let reportable = ReportableError(error) else { return SuggestionSearch() }
                 out.failures.append(.record(pluginID: plugin.id, label: plugin.config.name,
-                                            message: surface(error, pluginID: plugin.id), stage: .suggestions,
+                                            message: surface(reportable, pluginID: plugin.id), stage: .suggestions,
                                             sensitiveTerms: [query]))
                 continue
             }

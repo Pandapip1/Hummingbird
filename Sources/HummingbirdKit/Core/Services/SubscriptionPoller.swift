@@ -151,7 +151,8 @@ final class SubscriptionPoller {
             do {
                 items = try await fetch(subscription)
             } catch {
-                state.scheduler.recordFailure(key: channelURL, now: now())
+                // A check cut off (the window ended) didn't fail: it isn't backed off.
+                if ReportableError(error) != nil { state.scheduler.recordFailure(key: channelURL, now: now()) }
                 throw error
             }
             share(items, for: subscription, approval: approval, fetchedAt: now())

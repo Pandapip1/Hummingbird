@@ -108,7 +108,7 @@ final class PlayerModel: AdvancedVideoPlayerControlling {
             } catch MediaBackendLoadError.superseded {
             } catch {
                 guard generation == playGeneration else { return }
-                errorMessage = error.localizedDescription
+                errorMessage = ReportableError.message(for: error)
             }
             return
         }
@@ -512,7 +512,7 @@ final class PlayerModel: AdvancedVideoPlayerControlling {
                                sourceURL: sourceURL, reloadAttempt: reloadAttempt + 1,
                                resumeOverride: resumeOverride, autoplay: autoplay)
                 } catch {
-                    errorMessage = error.localizedDescription
+                    errorMessage = ReportableError.message(for: error)
                     Logger.player.error("plugin_reload_failed error=\(String(reflecting: type(of: error)), privacy: .public) message=\(error.localizedDescription)")
                 }
             }
@@ -963,7 +963,7 @@ final class PlayerModel: AdvancedVideoPlayerControlling {
                 // A newer load replaced this one.
             } else {
                 Logger.player.error("load_failed error=\(String(reflecting: type(of: error)), privacy: .public) message=\(error.localizedDescription)")
-                errorMessage = (error as? PluginError)?.localizedDescription ?? error.localizedDescription
+                errorMessage = ReportableError.message(for: error)
             }
             return false
         }
@@ -1219,7 +1219,7 @@ final class PlayerModel: AdvancedVideoPlayerControlling {
             } catch {
                 Logger.player.error("local_playback_recover_failed attempt=\(attempt) message=\(error.localizedDescription)")
                 guard generation == self.playGeneration else { return }
-                self.errorMessage = error.localizedDescription
+                self.errorMessage = ReportableError.message(for: error)
             }
         }
     }
@@ -1313,7 +1313,7 @@ final class PlayerModel: AdvancedVideoPlayerControlling {
     private func handlePluginMediaFailure(_ error: PluginError, generation: Int) async {
         guard case .reloadRequired(let message, let reloadData) = error else {
             guard generation == playGeneration else { return }
-            errorMessage = error.localizedDescription
+            errorMessage = ReportableError.message(for: error)
             return
         }
         await refreshPlayback(reason: message, reloadData: reloadData, generation: generation)
@@ -1355,7 +1355,7 @@ final class PlayerModel: AdvancedVideoPlayerControlling {
             await load(details: refreshed, runtime: runtime, library: library, sourceURL: sourceURL,
                        reloadAttempt: 1, resumeOverride: latestPosition, autoplay: latestAutoplay)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = ReportableError.message(for: error)
             Logger.player.error("ump_refresh_failed error=\(String(reflecting: type(of: error)), privacy: .public) message=\(error.localizedDescription)")
         }
     }

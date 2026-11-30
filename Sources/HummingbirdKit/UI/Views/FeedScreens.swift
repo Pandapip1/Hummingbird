@@ -239,7 +239,11 @@ struct SubscriptionsView: View {
             }
             .profileSwitcherToolbarItem()
         }
-        .browserTaskOnceVisible(id: 0) { if app.subscriptionFeed.lastRefresh == nil && !app.library.subscriptions.isEmpty { await app.subscriptionFeed.refresh() } }
+        // Again when subscriptions first arrive (a sync restores them while
+        // the page is open), not on every later change.
+        .browserTaskOnceVisible(id: app.library.subscriptions.isEmpty) {
+            if app.subscriptionFeed.lastRefresh == nil && !app.library.subscriptions.isEmpty { await app.subscriptionFeed.refresh() }
+        }
     }
 }
 

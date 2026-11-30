@@ -130,7 +130,7 @@ struct SyncedCacheSection: View {
                 return cache.usage
             }.value
         } catch {
-            failure = "The synced cache couldn’t be cleared: \(error.localizedDescription)"
+            failure = ReportableError.message(for: error).map { "The synced cache couldn’t be cleared: \($0)" }
             usage = cache.usage
         }
         working = false

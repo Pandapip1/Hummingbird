@@ -297,7 +297,7 @@ final class AppModel {
         self.profileChanges = profileChanges
         self.profileRegistry = profileRegistry
         self.peerService = peerService
-        self.peerServiceFailure = peerServiceFailure?.localizedDescription
+        self.peerServiceFailure = peerServiceFailure.flatMap { ReportableError.message(for: $0) }
         let permissions = suppliedPermissions ?? PermissionGate(
             system: PlatformPermissions(), ledger: FilePermissionLedger(directory: stores.permissionsDirectory)
         )

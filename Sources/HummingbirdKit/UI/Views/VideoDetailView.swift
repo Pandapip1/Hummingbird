@@ -125,7 +125,7 @@ struct VideoDetailView: View {
             let (rt, details) = try await app.platform.details(url: activeURL)
             await display(details, runtime: rt, loadPlayer: !playerAlreadyLoaded)
         } catch {
-            if !displayedCache { state = .failed(error.localizedDescription) }
+            if !displayedCache, let message = ReportableError.message(for: error) { state = .failed(message) }
         }
     }
 
@@ -508,7 +508,7 @@ private struct CommentsSection: View {
         .task {
             do {
                 if let p = try await app.platform.comments(runtime: runtime, details: details) { pager = p; comments = p.initial }
-            } catch { message = app.platform.surface(error, pluginID: runtime.id) }
+            } catch { message = ReportableError(error).map { app.platform.surface($0, pluginID: runtime.id) } }
             loading = false
         }
     }
@@ -591,8 +591,9 @@ private struct RelatedSection: View {
             items = try await app.platform.recommendations(runtime: runtime, details: details)?.initial ?? []
             failure = nil
         } catch {
-            failure = .record(pluginID: runtime.id, label: runtime.config.name,
-                              message: error.localizedDescription, stage: .related)
+            failure = ReportableError.message(for: error).map {
+                .record(pluginID: runtime.id, label: runtime.config.name, message: $0, stage: .related)
+            }
         }
     }
 }

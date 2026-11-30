@@ -453,7 +453,7 @@ private struct PairedDeviceLoginSheet: View {
                 config = fetched
                 savedAuth = app.plugins.auth(for: request.pluginID)
             }
-            catch { self.error = error.localizedDescription }
+            catch { self.error = ReportableError.message(for: error) }
         }
         .task {
             // Opened from a pairing code the user just scanned, so the system
@@ -471,7 +471,7 @@ private struct PairedDeviceLoginSheet: View {
                 sender = identity
                 senderIdentity = try await request.announceSender(identity, peerService: app.peerService)
             }
-            catch { self.error = error.localizedDescription; return }
+            catch { self.error = ReportableError.message(for: error); return }
             while !Task.isCancelled && !remoteAccepted && error == nil {
                 do {
                     switch try await request.remoteStatus(peerService: app.peerService) {
@@ -511,7 +511,7 @@ private struct PairedDeviceLoginSheet: View {
                 }
                 onClose()
             } catch {
-                self.error = error.localizedDescription
+                self.error = ReportableError.message(for: error)
                 sending = false
             }
         }

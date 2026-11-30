@@ -659,14 +659,23 @@ public final class OfflineMutationJournal: @unchecked Sendable {
         lock.withLock { snapshot.versions[JournalSnapshot.path(collection, key)] }
     }
 
-    /// Every record whose winning event the application has not applied
-    /// yet, as that event. A record stays here until `markApplied` names
-    /// its current winner, so an apply that fails is offered again.
-    public func unappliedWinners() -> [JournalMutation] {
+    /// Every winning event the application's state doesn't reflect: those
+    /// it has not applied yet (a record stays until `markApplied` names its
+    /// current winner, so a failed apply is offered again), and, for each
+    /// collection in `held`, every put whose record the application no
+    /// longer holds although it was applied. `held` is what the
+    /// application's own store has of the collections it keeps there; a
+    /// store that lost data (saved over, quarantined) gets its records back
+    /// from here, since the journal alone can't know they were lost.
+    /// Collections not in `held` are judged by the applied marks alone.
+    public func winnersToApply(holding held: [NSID: Set<RecordKey>]) -> [JournalMutation] {
         lock.withLock {
             snapshot.events.filter { event in
                 let path = JournalSnapshot.path(event.collection, event.recordKey)
-                return snapshot.versions[path] == event.version && snapshot.applied[path] != event.version
+                guard snapshot.versions[path] == event.version else { return false }
+                if snapshot.applied[path] != event.version { return true }
+                guard event.operation == .put, let keys = held[event.collection] else { return false }
+                return !keys.contains(event.recordKey)
             }
         }
     }
@@ -715,8 +724,10 @@ public final class OfflineMutationJournal: @unchecked Sendable {
         for mutation in mutations where !known.contains(mutation.id) {
             let path = JournalSnapshot.path(mutation.collection, mutation.recordKey)
             // A losing event is older than a winner the clock has already
-            // observed, so only winners move the clock.
-            guard updated.versions[path].map({ $0 < mutation.version }) ?? true else { continue }
+            // observed, so only winners move the clock. The winner's own
+            // event, when this journal lost it (quarantined) but kept its
+            // version, is taken back.
+            guard updated.versions[path].map({ $0 <= mutation.version }) ?? true else { continue }
             // Older than what retention already dropped: gone for good.
             if updated.isBelowFloor(mutation, retention) { continue }
             updated.clock.observe(mutation.timestamp)

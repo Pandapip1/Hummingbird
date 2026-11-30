@@ -303,10 +303,12 @@ final class ProfileSyncService {
         }
     }
 
-    /// Applies every record whose winner this device hasn't applied: newly
-    /// merged ones, ones a previous pass couldn't apply, and, once, all of a
-    /// journal written before applying was tracked (devices that lost
-    /// records to the old abort-on-first-failure apply get them back).
+    /// Applies every record whose winner this device's state doesn't
+    /// reflect: newly merged ones, ones a previous pass couldn't apply,
+    /// once, all of a journal written before applying was tracked, and any
+    /// the library no longer holds although they were applied (a store
+    /// saved over while it couldn't be read, or quarantined): the journal
+    /// still has them, and no peer will send them again.
     /// Decoding and computing the new collections happen away from the main
     /// actor; the library gets one assignment and one save per changed
     /// collection, and plugins install concurrently and land in one batch.
@@ -314,7 +316,9 @@ final class ProfileSyncService {
     /// Returns problems to show.
     private func applyUnapplied() async -> [String] {
         guard let mutationLog = changes.mutationLog, let library, let plugins else { return [] }
-        let records = await Self.decodeUnapplied(in: mutationLog)
+        var base = library.syncBase()
+        await changes.flush()
+        let records = await Self.decodeUnapplied(in: mutationLog, holding: base)
         let floor = records.historyFloor
         var trim = LibrarySyncBatch.needsTrim(library.history, to: floor)
         guard !records.isEmpty || trim else { return [] }
@@ -337,10 +341,18 @@ final class ProfileSyncService {
         var appliedLibrary: [JournalMutation] = []
         var remaining = records.library
         // A collection edited here while its new value was computed is
-        // computed again from the edited state.
+        // computed again from the edited state, read again from the journal:
+        // the edit is in it by then, and a record the edit removed must not
+        // come back as one the library lost.
         // History the journal's retention dropped is dropped here too.
-        for _ in 0..<3 where !remaining.isEmpty || trim {
-            let batch = await LibrarySyncBatch.compute(from: library.syncBase(), changes: remaining, historyFloor: floor)
+        for attempt in 0..<3 where !remaining.isEmpty || trim {
+            if attempt > 0 {
+                base = library.syncBase()
+                await changes.flush()
+                remaining = await Self.decodeUnapplied(in: mutationLog, holding: base).library
+                    .filter { change in remaining.contains { $0.mutation.collection == change.mutation.collection } }
+            }
+            let batch = await LibrarySyncBatch.compute(from: base, changes: remaining, historyFloor: floor)
             let committed = library.commit(batch)
             if committed.contains(HummingbirdProfileSchema.history) { trim = false }
             appliedLibrary += remaining.filter { committed.contains($0.mutation.collection) }.map(\.mutation)
@@ -386,11 +398,15 @@ final class ProfileSyncService {
         var isEmpty: Bool { library.isEmpty && plugins.isEmpty && policy.isEmpty && undecodable.isEmpty }
     }
 
+    /// `base` is the library as it is now, taken before the change journal
+    /// was flushed: every local edit it reflects is in the journal, so a
+    /// record it lacks is one the library lost, not one just removed.
     @concurrent
-    private static func decodeUnapplied(in mutationLog: AppSyncMutationLog) async -> UnappliedRecords {
+    private static func decodeUnapplied(in mutationLog: AppSyncMutationLog,
+                                        holding base: LibrarySyncBase) async -> UnappliedRecords {
         var records = UnappliedRecords()
         records.historyFloor = mutationLog.retentionFloor(for: HummingbirdProfileSchema.history)
-        for mutation in mutationLog.unappliedWinners() {
+        for mutation in mutationLog.winnersToApply(holding: base.recordKeys) {
             let entity: ProfileEntity?
             if mutation.operation == .delete {
                 entity = nil

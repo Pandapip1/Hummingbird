@@ -91,7 +91,7 @@ final class ProfileSyncApplyTests: XCTestCase {
         XCTAssertTrue(phone.sync.issues.isEmpty, "\(phone.sync.issues)")
         // Only the one missing plugin was downloaded (config and script).
         XCTAssertEqual(host.fetchCount - fetchesBefore, 2)
-        XCTAssertTrue(phone.mutationLog.unappliedWinners().isEmpty)
+        XCTAssertTrue(phone.mutationLog.winnersToApply(holding: [:]).isEmpty)
 
         // And back: the phone's own edits reach the Mac.
         phone.plugins.setEnabled("alpha", false)
@@ -139,12 +139,107 @@ final class ProfileSyncApplyTests: XCTestCase {
         let phone = try await SyncDevice.make(self, name: "phone", host: host)
         // What the old apply did before throwing: merged, never applied.
         try phone.mutationLog.merge(source.events(), needsUpload: true)
-        XCTAssertEqual(phone.mutationLog.unappliedWinners().count, 2)
+        XCTAssertEqual(phone.mutationLog.winnersToApply(holding: [:]).count, 2)
 
         await phone.sync.sync()
         XCTAssertEqual(phone.library.history.map(\.id), [try video(1).id])
         XCTAssertEqual(phone.plugins.installed.map(\.id), ["alpha"])
-        XCTAssertTrue(phone.mutationLog.unappliedWinners().isEmpty)
+        XCTAssertTrue(phone.mutationLog.winnersToApply(holding: [:]).isEmpty)
+    }
+
+    /// The reported bug: an iPhone's library store was saved over empty
+    /// (an old build read it as empty before the first unlock) while its
+    /// journal kept every record, marked applied. Two-way syncs with the Mac
+    /// then changed nothing: the journals already agreed, so no event was
+    /// new and nothing was left to apply. The library gets its records back
+    /// from its own journal on the next pass, and neither device loses any.
+    func testLibraryLostAfterApplyingIsRestoredFromTheJournal() async throws {
+        let host = FakePluginHost()
+        let mac = try await SyncDevice.make(self, name: "mac", host: host)
+        let channels = (1...3).map { "https://example.com/c/\($0)" }
+        for url in channels { mac.library.subscribe(url: url, pluginId: "alpha", name: url, thumbnail: nil) }
+        // Removed on purpose: its winner is a delete, which stays deleted.
+        mac.library.subscribe(url: "https://example.com/c/removed", pluginId: "alpha", name: "Removed", thumbnail: nil)
+        mac.library.unsubscribe("https://example.com/c/removed")
+        try mac.library.recordProgress(video(1), seconds: 12)
+        mac.library.flushHistory()
+        try mac.library.toggleWatchLater(video(2))
+        try mac.library.createPlaylist(name: "Kept", videos: [video(3)])
+        await mac.changes.flush()
+
+        let phone = try await SyncDevice.make(self, name: "phone", host: host)
+        try await SyncDevice.pair(mac, phone)
+        await phone.sync.sync()
+        XCTAssertEqual(Set(phone.library.subscriptions.map(\.channelURL)), Set(channels))
+        let journalBefore = Set(phone.mutationLog.events())
+        XCTAssertTrue(phone.mutationLog.winnersToApply(holding: [:]).isEmpty)
+
+        let lost = phone.relaunchedWithLostLibrary(self)
+        XCTAssertTrue(lost.library.subscriptions.isEmpty)
+        await mac.sync.sync()
+        await lost.sync.sync()
+
+        XCTAssertEqual(Set(lost.library.subscriptions.map(\.channelURL)), Set(channels))
+        XCTAssertEqual(lost.library.history.map(\.id), [try video(1).id])
+        XCTAssertEqual(lost.library.watchLater.map(\.id), [try video(2).id])
+        XCTAssertEqual(lost.library.playlists.map(\.name), ["Kept"])
+        XCTAssertEqual(Set(lost.mutationLog.events()), journalBefore, "restoring writes nothing to the journal")
+        XCTAssertTrue(lost.mutationLog.winnersToApply(holding: lost.library.syncBase().recordKeys).isEmpty)
+        XCTAssertEqual(Set(mac.library.subscriptions.map(\.channelURL)), Set(channels))
+        XCTAssertEqual(mac.library.playlists.map(\.name), ["Kept"])
+    }
+
+    /// Restoring what the library lost never brings back what was just
+    /// removed here: the removal is in the journal before the library is
+    /// compared with it, even when the pass starts before it was written.
+    func testRemovalJustMadeIsNotRestored() async throws {
+        let host = FakePluginHost()
+        let mac = try await SyncDevice.make(self, name: "mac", host: host)
+        let phone = try await SyncDevice.make(self, name: "phone", host: host)
+        try await SyncDevice.pair(mac, phone)
+        phone.library.subscribe(url: "https://example.com/c/kept", pluginId: "alpha", name: "Kept", thumbnail: nil)
+        phone.library.subscribe(url: "https://example.com/c/gone", pluginId: "alpha", name: "Gone", thumbnail: nil)
+        try phone.library.toggleWatchLater(video(1))
+        await phone.sync.sync()
+
+        phone.library.unsubscribe("https://example.com/c/gone")
+        try phone.library.toggleWatchLater(video(1))
+        await phone.sync.sync()
+
+        XCTAssertEqual(phone.library.subscriptions.map(\.name), ["Kept"])
+        XCTAssertTrue(phone.library.watchLater.isEmpty)
+        await mac.sync.sync()
+        XCTAssertEqual(mac.library.subscriptions.map(\.name), ["Kept"])
+    }
+
+    /// Every collection the library keeps is compared with the journal.
+    func testEveryLibraryCollectionIsComparedWithTheJournal() throws {
+        let base = LibraryStore(storage: .inMemory()).syncBase()
+        XCTAssertEqual(Set(base.recordKeys.keys), ProfileEntity.libraryCollections)
+    }
+
+    /// A journal that lost a record's event (quarantined) but kept its
+    /// version takes the event back from a peer instead of refusing it as
+    /// already known, and offers it to the library again.
+    func testJournalTakesBackAWinnerItLost() throws {
+        let file = makeTestDirectory().appendingPathComponent("lost.json")
+        let log = try AppSyncMutationLog(fileURL: file, sealer: testAtRestSealer)
+        let collection = HummingbirdProfileSchema.subscription
+        let key = RecordKey(rawValue: "a")!
+        let event = try log.appendPut(collection: collection, key: key, value: .string("1"))
+        var object = try plaintextJournalObject(at: file)
+        object["events"] = [Any]()
+        object["pending"] = [Any]()
+        try JSONSerialization.data(withJSONObject: object).write(to: file)
+
+        let damaged = try AppSyncMutationLog(fileURL: file, sealer: testAtRestSealer)
+        XCTAssertTrue(damaged.events().isEmpty)
+        XCTAssertEqual(damaged.version(collection: collection, key: key), event.version)
+        XCTAssertEqual(try damaged.merge([event], needsUpload: false), [event])
+        XCTAssertEqual(damaged.events(), [event])
+        XCTAssertEqual(damaged.winnersToApply(holding: [collection: []]), [event])
+        XCTAssertTrue(damaged.winnersToApply(holding: [collection: [key]]).isEmpty)
+        XCTAssertTrue(try damaged.merge([event], needsUpload: false).isEmpty)
     }
 
     /// While energy is being saved, the timer's passes skip the local-network
@@ -396,7 +491,7 @@ final class ProfileSyncApplyTests: XCTestCase {
         try log.appendPut(collection: collection, key: RecordKey(rawValue: "a")!, value: .string("1"))
         try log.appendPut(collection: collection, key: RecordKey(rawValue: "b")!, value: .string("1"))
         let latest = try log.appendPut(collection: collection, key: RecordKey(rawValue: "a")!, value: .string("2"))
-        XCTAssertTrue(log.unappliedWinners().isEmpty)
+        XCTAssertTrue(log.winnersToApply(holding: [:]).isEmpty)
 
         // Rewrite the file as the old version wrote it: no applied, arrivals
         // or epoch, and every event ever appended still listed.
@@ -413,11 +508,11 @@ final class ProfileSyncApplyTests: XCTestCase {
 
         let upgraded = try AppSyncMutationLog(fileURL: file, sealer: testAtRestSealer)
         XCTAssertEqual(upgraded.events().count, 2)
-        let unapplied = upgraded.unappliedWinners()
+        let unapplied = upgraded.winnersToApply(holding: [:])
         XCTAssertEqual(Set(unapplied.map(\.recordKey.rawValue)), ["a", "b"])
         XCTAssertTrue(unapplied.contains(latest))
         try upgraded.markApplied(unapplied)
-        XCTAssertTrue(try AppSyncMutationLog(fileURL: file, sealer: testAtRestSealer).unappliedWinners().isEmpty)
+        XCTAssertTrue(try AppSyncMutationLog(fileURL: file, sealer: testAtRestSealer).winnersToApply(holding: [:]).isEmpty)
     }
 
     /// A reader that says where it got up to gets only what arrived since;
@@ -572,7 +667,7 @@ final class ProfileSyncApplyTests: XCTestCase {
 
         let upgraded = try AppSyncMutationLog(fileURL: file, sealer: testAtRestSealer)
         XCTAssertEqual(upgraded.version(collection: collection, key: RecordKey(rawValue: "a")!), event.version)
-        XCTAssertEqual(upgraded.unappliedWinners(), [event])
+        XCTAssertEqual(upgraded.winnersToApply(holding: [:]), [event])
     }
 
     /// A removal arriving for a plugin that never installed here clears its row.
@@ -735,6 +830,18 @@ private final class SyncDevice {
         device.advertisement = try await peerService.startLANServer(appIDs: [HummingbirdProfileSchema.appID])
         test.addTeardownBlock { peerService.stopLANServer() }
         return device
+    }
+
+    /// This device after a launch that read its library store as empty and
+    /// saved that over it: same identity, journal and plugins, an empty
+    /// library.
+    func relaunchedWithLostLibrary(_ test: XCTestCase) -> SyncDevice {
+        let library = LibraryStore(snapshot: .empty, profileChanges: changes, storage: test.makeTestStores().storage)
+        let sync = ProfileSyncService(changes: changes, mutationLog: mutationLog, library: library,
+                                      plugins: plugins, peerService: peerService, localNetworkEnabled: true,
+                                      defersBulkWork: { false })
+        return SyncDevice(peerService: peerService, mutationLog: mutationLog, changes: changes,
+                          library: library, plugins: plugins, sync: sync)
     }
 
     /// Discovers and trusts each other, as emoji verification ends.

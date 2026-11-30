@@ -443,6 +443,17 @@ struct LibrarySyncBase: Sendable {
     let watchLaterPositions: [String: Int]
     let history: [HistoryEntry]
     let revisions: LibraryRevisions
+
+    /// The record key of every item held, per collection: what sync compares
+    /// with the journal to find records the library lost.
+    var recordKeys: [NSID: Set<RecordKey>] {
+        [
+            HummingbirdProfileSchema.subscription: Set(subscriptions.map { ProfileEntity.subscription($0).recordKey }),
+            HummingbirdProfileSchema.playlist: Set(playlists.map { ProfileEntity.playlist($0).recordKey }),
+            HummingbirdProfileSchema.watchLater: Set(watchLater.map { HummingbirdProfileSchema.key(for: $0.id) }),
+            HummingbirdProfileSchema.history: Set(history.map { ProfileEntity.history($0).recordKey }),
+        ]
+    }
 }
 
 /// One synced record for the library: the journal event, and for a put its

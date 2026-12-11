@@ -44,12 +44,14 @@ actor UMPMediaCache {
 
     func open(_ descriptor: Descriptor) throws -> Handle {
         let id = Self.digest(descriptor.key)
-        if entries[id] != nil { return Handle(id: id) }
+        if let entry = entries[id], entry.index.allocationBytes >= descriptor.allocationBytes { return Handle(id: id) }
         let root = try cacheRoot()
         let file = root.appendingPathComponent("\(id).media")
         let indexFile = root.appendingPathComponent("\(id).json")
         let decoded: Index?
-        if let data = try? Data(contentsOf: indexFile) {
+        if let entry = entries[id] {
+            decoded = entry.index
+        } else if let data = try? Data(contentsOf: indexFile) {
             decoded = try? JSONDecoder().decode(Index.self, from: data)
         } else {
             decoded = nil
@@ -158,7 +160,7 @@ actor UMPMediaCache {
         guard length > 0 else { return }
         #if canImport(Darwin)
         var store = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE,
-                             fst_offset: offset, fst_length: length, fst_bytesalloc: 0)
+                             fst_offset: 0, fst_length: length, fst_bytesalloc: 0)
         guard fcntl(fd, F_PREALLOCATE, &store) != -1 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ENOSPC)
         }

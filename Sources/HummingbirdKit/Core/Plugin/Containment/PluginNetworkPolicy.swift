@@ -141,6 +141,18 @@ enum NetworkDenial: Error, LocalizedError, Equatable, Sendable {
     case unresolvable(host: String)
     case invalid
 
+    var diagnosticName: String {
+        switch self {
+        case .scheme: "unsupported_scheme"
+        case .notAllowListed: "host_not_allowed"
+        case .metadata: "metadata_address"
+        case .localNotApproved: "local_address_not_approved"
+        case .localAddressChanged: "local_address_changed"
+        case .unresolvable: "host_unresolvable"
+        case .invalid: "invalid_address"
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .scheme(let s): "Plugins may only use http and https, not \(s.isEmpty ? "this address" : s + ":")."

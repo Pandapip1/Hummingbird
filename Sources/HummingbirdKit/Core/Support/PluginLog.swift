@@ -38,7 +38,12 @@ enum PluginLog {
         httpLog.debug("\(line.description, privacy: .public)")
     }
 
-    /// A plugin request that failed, with verbose plugin logging on.
+    static func networkError(_ operation: StaticString, _ error: any Error) {
+        let code = (error as NSError).code
+        let kind = error is URLError ? "url_loading" : String(reflecting: type(of: error))
+        httpFailure(LogRedaction.text("plugin_network_failure stage=\(operation) kind=\(kind) code=\(code)"))
+    }
+
     static func httpFailure(_ line: RedactedText) {
         httpLog.notice("\(line.description, privacy: .public)")
     }

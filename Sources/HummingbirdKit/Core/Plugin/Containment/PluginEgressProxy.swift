@@ -15,8 +15,7 @@ import Network
 /// the connection anywhere else. TLS stays end to end between the client and
 /// the origin: the proxy only ever sees `CONNECT host:port`.
 ///
-/// One proxy per plugin runtime, on an ephemeral 127.0.0.1 port. Denials are
-/// remembered per host:port so the failed request reports why.
+/// One proxy per plugin runtime, on an ephemeral 127.0.0.1 port.
 final class PluginEgressProxy: Sendable {
     /// One event loop thread serves every plugin's proxy; it only shuffles bytes.
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
@@ -25,7 +24,6 @@ final class PluginEgressProxy: Sendable {
     final class Shared: Sendable {
         let policy: PluginNetworkPolicy
         let maximumConnections: Int
-        let denials = Mutex<[String: NetworkDenial]>([:])
         let connected = Mutex<[CheckedDestination]>([])
         let active = Mutex(0)
         /// Accepted connections, so a suspension (and its simulation) can close them.
@@ -34,10 +32,6 @@ final class PluginEgressProxy: Sendable {
         init(policy: PluginNetworkPolicy, maximumConnections: Int) {
             self.policy = policy
             self.maximumConnections = maximumConnections
-        }
-
-        func recordDenial(_ denial: NetworkDenial, host: String, port: Int) {
-            denials.withLock { $0["\(PluginNetworkPolicy.normalizedHost(host)):\(port)"] = denial }
         }
 
         func recordConnection(_ destination: CheckedDestination) {
@@ -63,8 +57,15 @@ final class PluginEgressProxy: Sendable {
     /// Binds a new proxy for `policy`. Blocks briefly; never call on the main thread.
     static func start(policy: PluginNetworkPolicy, maximumConnections: Int = PluginLimits.maximumConcurrentConnections) throws -> PluginEgressProxy {
         let shared = Shared(policy: policy, maximumConnections: maximumConnections)
-        let server = try bootstrap(shared: shared).bind(host: "127.0.0.1", port: 0).wait()
+        let server: any Channel
+        do {
+            server = try bootstrap(shared: shared).bind(host: "127.0.0.1", port: 0).wait()
+        } catch {
+            PluginLog.networkError("proxy_start", error)
+            throw error
+        }
         guard let port = server.localAddress?.port else {
+            PluginLog.httpFailure(LogRedaction.text("plugin_proxy_failure reason=missing_listener_port"))
             server.close(promise: nil)
             throw NetworkDenial.invalid
         }
@@ -87,11 +88,6 @@ final class PluginEgressProxy: Sendable {
     }
 
     func close() { server.withLock { $0 }.close(promise: nil) }
-
-    /// Why the proxy last refused `host:port`, if it did.
-    func denial(host: String, port: Int) -> NetworkDenial? {
-        shared.denials.withLock { $0["\(PluginNetworkPolicy.normalizedHost(host)):\(port)"] }
-    }
 
     /// The destinations the proxy connected to, most recent last (tests, diagnostics).
     var connectedDestinations: [CheckedDestination] { shared.connected.withLock { $0 } }
@@ -152,7 +148,10 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
         let boundSelf = NIOLoopBound(self, eventLoop: loop)
         let boundContext = NIOLoopBound(context, eventLoop: loop)
         loop.scheduleTask(in: .seconds(10)) {
-            if boundSelf.value.state == .readingHead { boundContext.value.close(promise: nil) }
+            if boundSelf.value.state == .readingHead {
+                PluginLog.httpFailure(LogRedaction.text("plugin_proxy_failure reason=connect_head_timeout"))
+                boundContext.value.close(promise: nil)
+            }
         }
     }
 
@@ -184,7 +183,10 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
         let boundContext = NIOLoopBound(context, eventLoop: loop)
         DispatchQueue.global(qos: .userInitiated).async {
             let result = policy.check(host: host, port: port)
-            loop.execute { boundSelf.value.checked(result, host: host, port: port, context: boundContext.value) }
+            if case .failure(let denial) = result {
+                PluginLog.httpFailure(LogRedaction.text("plugin_proxy_denied reason=\(denial.diagnosticName) port=\(port)"))
+            }
+            loop.execute { boundSelf.value.checked(result, context: boundContext.value) }
         }
     }
 
@@ -201,16 +203,16 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
         return (host, port)
     }
 
-    private func checked(_ result: Result<CheckedDestination, NetworkDenial>, host: String, port: Int, context: ChannelHandlerContext) {
+    private func checked(_ result: Result<CheckedDestination, NetworkDenial>, context: ChannelHandlerContext) {
         guard state == .checking, context.channel.isActive else { return }
         switch result {
-        case .failure(let denial):
-            shared.recordDenial(denial, host: host, port: port)
+        case .failure:
             refuse(context, status: "403 Forbidden")
         case .success(let destination):
             state = .connecting
             let address: SocketAddress
             do { address = try SocketAddress(ipAddress: destination.address.description, port: destination.port) } catch {
+                PluginLog.networkError("proxy_socket_address", error)
                 refuse(context, status: "502 Bad Gateway")
                 return
             }
@@ -224,7 +226,9 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
                 .whenComplete { outcome in
                     switch outcome {
                     case .success(let upstream): boundSelf.value.connected(upstream, destination: destination, context: boundContext.value)
-                    case .failure: boundSelf.value.refuse(boundContext.value, status: "502 Bad Gateway")
+                    case .failure(let error):
+                        PluginLog.networkError("proxy_upstream_connect", error)
+                        boundSelf.value.refuse(boundContext.value, status: "502 Bad Gateway")
                     }
                 }
         }
@@ -242,6 +246,7 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
             try context.pipeline.syncOperations.addHandler(local)
             try upstream.pipeline.syncOperations.addHandler(remote)
         } catch {
+            PluginLog.networkError("proxy_channel_setup", error)
             upstream.close(promise: nil)
             context.close(promise: nil)
             return
@@ -253,9 +258,12 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
     }
 
     fileprivate func refuse(_ context: ChannelHandlerContext, status: String) {
+        PluginLog.httpFailure(LogRedaction.text("plugin_proxy_refused status=\(status)"))
         state = .done
         let response = "HTTP/1.1 \(status)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        context.writeAndFlush(wrapOutboundOut(ByteBuffer(string: response))).whenComplete { _ in }
+        context.writeAndFlush(wrapOutboundOut(ByteBuffer(string: response))).whenFailure {
+            PluginLog.networkError("proxy_refusal_write", $0)
+        }
         context.close(promise: nil)
     }
 }
@@ -303,7 +311,10 @@ private final class GlueHandler: ChannelDuplexHandler {
         if let event = event as? ChannelEvent, case .inputClosed = event { partner?.partnerWriteEOF() }
     }
 
-    func errorCaught(context: ChannelHandlerContext, error: any Error) { partner?.partnerCloseFull() }
+    func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        PluginLog.networkError("proxy_channel", error)
+        partner?.partnerCloseFull()
+    }
 
     func channelWritabilityChanged(context: ChannelHandlerContext) {
         if context.channel.isWritable { partner?.partnerBecameWritable() }

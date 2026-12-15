@@ -159,7 +159,13 @@ final class HostHTTP: NSObject, @unchecked Sendable {
     /// worker, so waiting here for the gate (on the main actor) is safe.
     func mayReach(_ url: URL) -> Result<AuthorizedRequest, NetworkDenial> {
         let authorized = policy.authorize(url)
-        guard case .success(let request) = authorized else { return authorized }
+        let request: AuthorizedRequest
+        switch authorized {
+        case .success(let approved): request = approved
+        case .failure(let denial):
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure stage=preflight reason=\(denial.diagnosticName)"))
+            return authorized
+        }
         guard let localNetworkAccess, Self.needsSystemPermission(request.destination.scope) else { return authorized }
         dispatchPrecondition(condition: .notOnQueue(.main))
         let decision = LocalNetworkDecision()
@@ -171,6 +177,7 @@ final class HostHTTP: NSObject, @unchecked Sendable {
         }
         semaphore.wait()
         guard decision.allowed.withLock({ $0 }) else {
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure stage=preflight reason=local_permission_denied"))
             return .failure(.localNotApproved(host: request.destination.host, port: request.destination.port,
                                               address: request.destination.address.description))
         }
@@ -188,8 +195,12 @@ final class HostHTTP: NSObject, @unchecked Sendable {
     /// Runs a batch. `deadline` is the plugin call's: no request outlives it.
     func execute(json: String, parallel: Bool, deadline: Date = .distantFuture, isCancelled: @escaping @Sendable () -> Bool = { false }) -> String {
         guard let data = json.data(using: .utf8),
-              let requests = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return "[]" }
+              let requests = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure reason=invalid_request_batch"))
+            return "[]"
+        }
         guard requests.count <= PluginLimits.maximumBatchRequests else {
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure reason=batch_limit"))
             let error: [String: Any] = ["error": "A batch may hold at most \(PluginLimits.maximumBatchRequests) requests.",
                                         "errorType": "ScriptImplementationException"]
             return Self.json(Array(repeating: error, count: requests.count))
@@ -212,8 +223,18 @@ final class HostHTTP: NSObject, @unchecked Sendable {
     }
 
     private static func json(_ value: [[String: Any]]) -> String {
-        let out = (try? JSONSerialization.data(withJSONObject: value)) ?? Data("[]".utf8)
-        return String(decoding: out, as: UTF8.self)
+        do {
+            return try String(decoding: JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+        } catch {
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure reason=response_encoding"))
+            return "[]"
+        }
+    }
+
+    private static func requestFailure(_ message: StaticString) -> [String: Any] {
+        let text = String(describing: message)
+        PluginLog.httpFailure(LogRedaction.text("plugin_http_failure reason=\(text)"))
+        return ["error": text]
     }
 
     private static func denied(_ denial: NetworkDenial) -> [String: Any] {
@@ -228,12 +249,13 @@ final class HostHTTP: NSObject, @unchecked Sendable {
             return ["code": 200]
         }
         if let startupFailure { return ["error": startupFailure] }
-        guard !isCancelled(), Date() < deadline else { return ["error": "The plugin call was cancelled or timed out"] }
+        guard !isCancelled() else { return ["error": "The plugin HTTP request was cancelled"] }
+        guard Date() < deadline else { return Self.requestFailure("The plugin HTTP request timed out") }
         guard let method = (req["method"] as? String)?.uppercased(),
               method.range(of: #"^[A-Z]{1,16}$"#, options: .regularExpression) != nil,
               let urlString = req["url"] as? String,
               urlString.utf8.count <= PluginLimits.maximumURLLength,
-              let url = URL(string: urlString) else { return ["error": "Invalid request URL"] }
+              let url = URL(string: urlString) else { return Self.requestFailure("Invalid request URL") }
 
         let authorized: AuthorizedRequest
         switch mayReach(url) {
@@ -258,7 +280,7 @@ final class HostHTTP: NSObject, @unchecked Sendable {
 
         var headers: [String: String] = [:]
         if let h = req["headers"] as? [String: Any] {
-            guard h.count <= PluginLimits.maximumHeaderCount else { return ["error": "Too many request headers"] }
+            guard h.count <= PluginLimits.maximumHeaderCount else { return Self.requestFailure("Too many request headers") }
             for (k, v) in h {
                 let value = "\(v)"
                 guard k.range(of: #"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$"#, options: .regularExpression) != nil,
@@ -288,12 +310,12 @@ final class HostHTTP: NSObject, @unchecked Sendable {
 
         if let body = req["body"] as? [String: Any] {
             if let text = body["text"] as? String {
-                guard text.utf8.count <= PluginLimits.maximumRequestBodyBytes else { return ["error": "Request body too large"] }
+                guard text.utf8.count <= PluginLimits.maximumRequestBodyBytes else { return Self.requestFailure("Request body too large") }
                 request.httpBody = Data(text.utf8)
                 if !has("Content-Type") { request.setValue("text/plain", forHTTPHeaderField: "Content-Type") }
             }
             else if let b64 = body["b64"] as? String {
-                guard b64.utf8.count <= PluginLimits.maximumRequestBodyBytes * 4 / 3 + 4 else { return ["error": "Request body too large"] }
+                guard b64.utf8.count <= PluginLimits.maximumRequestBodyBytes * 4 / 3 + 4 else { return Self.requestFailure("Request body too large") }
                 request.httpBody = Data(base64Encoded: b64)
             }
         }
@@ -308,11 +330,11 @@ final class HostHTTP: NSObject, @unchecked Sendable {
         // The plugin's own request budget: rate, then concurrency, both bounded by the call deadline.
         let wait = lock.withLock { requestBudget.take() }
         if wait > 0 {
-            guard Date().addingTimeInterval(wait) < deadline else { return ["error": "The plugin is making too many requests"] }
+            guard Date().addingTimeInterval(wait) < deadline else { return Self.requestFailure("The plugin is making too many requests") }
             Thread.sleep(forTimeInterval: wait)
         }
         guard inFlight.wait(timeout: .now() + max(0, deadline.timeIntervalSinceNow)) == .success else {
-            return ["error": "The plugin is making too many concurrent requests"]
+            return Self.requestFailure("The plugin is making too many concurrent requests")
         }
         defer { inFlight.signal() }
 
@@ -388,25 +410,34 @@ final class HostHTTP: NSObject, @unchecked Sendable {
         let status = (outcome.response as? HTTPURLResponse)?.statusCode ?? -1
         signposter.endInterval("PluginHTTP", signpost, "status=\(status) bytes=\(outcome.data.count)")
 
+        if let failure = outcome.failure, !ReportableError.isCancellation(failure) {
+            PluginLog.networkError("http_transport", failure)
+        }
         if let violation = outcome.violation {
             return ["error": violation, "errorType": "ScriptImplementationException"]
         }
         let responseData = outcome.data
         let response = outcome.response
         if let failure = outcome.failure {
-            // A refused connection fails at the proxy; report why it refused.
-            let failedURL = (failure as? URLError)?.failingURL ?? url
-            if let proxy, let host = failedURL.host(percentEncoded: false) {
-                let port = failedURL.port ?? (failedURL.scheme?.lowercased() == "https" ? 443 : 80)
-                if let denial = proxy.denial(host: host, port: port) { return Self.denied(denial) }
-            }
             if (failure as? URLError)?.code == .timedOut {
                 // Timeouts come back as a 408 response rather than an exception.
                 return ["code": 408, "url": "", "body": NSNull(), "headers": [String: [String]]()]
             }
-            return ["error": failure.localizedDescription]
+            let failedHost = (failure as? URLError)?.failingURL?.host(percentEncoded: false)
+                ?? task.currentRequest?.url?.host(percentEncoded: false)
+            if let error = failure as? URLError, [.cannotFindHost, .dnsLookupFailed].contains(error.code) {
+                let operation: String
+                if proxy == nil, error.code == .dnsLookupFailed, let failedHost {
+                    operation = "DNS lookup failed for \(failedHost)"
+                } else {
+                    operation = failedHost.map { "HTTP request to \($0) failed" } ?? "HTTP request failed"
+                }
+                return ["error": "\(operation) (NSURLErrorDomain \(error.errorCode), '\(error.localizedDescription)')"]
+            }
+            let operation = failedHost.map { "HTTP request to \($0) failed" } ?? "HTTP request failed"
+            return ["error": "\(operation): \(failure.localizedDescription)"]
         }
-        guard let http = response as? HTTPURLResponse else { return ["error": "No HTTP response"] }
+        guard let http = response as? HTTPURLResponse else { return Self.requestFailure("No HTTP response") }
 
         if traceYouTubeAPI {
             let responseHeaders = HTTPTrace.headers(http.allHeaderFields)
@@ -417,14 +448,8 @@ final class HostHTTP: NSObject, @unchecked Sendable {
             ))
         }
 
-        if ProcessInfo.processInfo.environment["HUMMINGBIRD_PLUGIN_VERBOSE"] == "1",
-           !(200..<300).contains(http.statusCode) {
-            let body = String(decoding: responseData.prefix(2_048), as: UTF8.self)
-                .replacingOccurrences(of: "\n", with: "\\n")
-            PluginLog.httpFailure(LogRedaction.text(
-                "plugin_http_failure method=\(request.httpMethod ?? "") status=\(http.statusCode) url=\(http.url?.absoluteString ?? urlString) body=\(body)",
-                limit: HTTPTrace.limit
-            ))
+        if !(200..<300).contains(http.statusCode) {
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure stage=response status=\(http.statusCode)"))
         }
 
         if traceUMP {
@@ -632,6 +657,7 @@ private final class TaskGuard: NSObject, URLSessionDataDelegate, @unchecked Send
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         if response.expectedContentLength > Int64(PluginLimits.maximumResponseBodyBytes) {
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure reason=response_size_limit"))
             fail("The response is larger than plugins may receive (\(PluginLimits.maximumResponseBodyBytes / 1_048_576) MB)")
             completionHandler(.cancel)
             return
@@ -646,6 +672,7 @@ private final class TaskGuard: NSObject, URLSessionDataDelegate, @unchecked Send
             return data.count > PluginLimits.maximumResponseBodyBytes
         }
         if over {
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure reason=response_size_limit"))
             fail("The response is larger than plugins may receive (\(PluginLimits.maximumResponseBodyBytes / 1_048_576) MB)")
             dataTask.cancel()
         }
@@ -676,7 +703,12 @@ private final class TaskGuard: NSObject, URLSessionDataDelegate, @unchecked Send
             for (k, v) in response.allHeaderFields { if let ks = k as? String { raw[ks] = "\(v)" } }
             owner.ingestCookies(headers: raw, url: from, clientId: clientId, useAuth: useAuth, allowNew: allowNewCookies)
         }
-        guard let url = request.url else { completionHandler(nil); return }
+        guard let url = request.url else {
+            PluginLog.httpFailure(LogRedaction.text("plugin_http_failure stage=redirect reason=invalid_address"))
+            fail("The HTTP redirect has no destination.")
+            completionHandler(nil)
+            return
+        }
         // Behind the egress proxy the resolved address is checked when the hop connects, so this
         // callback stays free of DNS (it would stall the session's other callbacks); without the
         // proxy, the full check runs here.
@@ -685,6 +717,7 @@ private final class TaskGuard: NSObject, URLSessionDataDelegate, @unchecked Send
             switch owner.policy.precheck(url: url) {
             case .success: hopHost = PluginNetworkPolicy.normalizedHost(url.host(percentEncoded: false) ?? "")
             case .failure(let denial):
+                PluginLog.httpFailure(LogRedaction.text("plugin_http_failure stage=redirect reason=\(denial.diagnosticName)"))
                 fail("\(denial.localizedDescription) (redirect)")
                 completionHandler(nil)
                 return

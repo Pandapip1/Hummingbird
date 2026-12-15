@@ -7,14 +7,29 @@ import XCTest
 final class PluginEgressProxyTests: XCTestCase {
     /// Answers with the next list each time it is asked (the last one repeats): a DNS answer that changes.
     final class SequenceResolver: HostResolving, @unchecked Sendable {
+        struct Lookup: Equatable {
+            let host: String
+            let port: Int
+            let answers: [String]
+        }
+
         private let lock = NSLock()
         private var answers: [[String]]
-        private(set) var lookups = 0
+        private var observed: [Lookup] = []
+
+        var history: [Lookup] { lock.withLock { observed } }
+        var lookups: Int { lock.withLock { observed.count } }
+
         init(_ answers: [[String]]) { self.answers = answers }
+        func replaceAnswers(_ answers: [[String]]) {
+            lock.withLock { self.answers = answers }
+        }
+
         func resolve(host: String, port: Int) throws -> [IPAddress] {
             let next: [String] = lock.withLock {
-                lookups += 1
-                return answers.count > 1 ? answers.removeFirst() : answers[0]
+                let next = answers.count > 1 ? answers.removeFirst() : answers[0]
+                observed.append(Lookup(host: host, port: port, answers: next))
+                return next
             }
             return next.compactMap(IPAddress.init(literal:))
         }
@@ -130,6 +145,73 @@ final class PluginEgressProxyTests: XCTestCase {
         let refused = unapproved.execute(json: #"[{"method":"GET","url":"http://\#(host):\#(server.port)/a"}]"#, parallel: false)
         XCTAssertTrue(refused.contains("is on your local network"), refused)
         XCTAssertEqual(server.requests.count, 1)
+    }
+
+    func testOldProxyDNSDenialDoesNotReplaceCurrentTransportFailure() throws {
+        try requirePinning()
+        let server = try LoopbackHTTPServer(dropResponses: true)
+        defer { server.stop() }
+        let host = "stale-denial.invalid"
+        let allow = try config(["\(host):\(server.port)"])
+        let approvals = [loopbackApproval(port: server.port, host: host)]
+        let resolver = SequenceResolver([["127.0.0.1"], []])
+
+        func makeClient(resolver: any HostResolving) -> HostHTTP {
+            HostHTTP(config: allow, auth: nil, captcha: nil,
+                     policy: PluginNetworkPolicy(config: allow, approvals: approvals, resolver: resolver))
+        }
+
+        struct Response: Decodable {
+            let code: Int?
+            let error: String?
+
+            var isFailure: Bool { error != nil || code == 408 }
+        }
+
+        func request(_ client: HostHTTP, path: String) throws -> Response {
+            let result = client.execute(
+                json: #"[{"method":"GET","url":"http://\#(host):\#(server.port)/\#(path)","timeoutMs":3000}]"#,
+                parallel: false
+            )
+            return try XCTUnwrap(JSONDecoder().decode([Response].self, from: Data(result.utf8)).first)
+        }
+
+        let affected = makeClient(resolver: resolver)
+        defer { affected.close() }
+        let proxy = try XCTUnwrap(affected.proxy)
+        let first = try request(affected, path: "dns-denied")
+        let approved = SequenceResolver.Lookup(host: host, port: server.port, answers: ["127.0.0.1"])
+        let unresolved = SequenceResolver.Lookup(host: host, port: server.port, answers: [])
+        let firstLookups = resolver.history
+        guard first.isFailure, firstLookups.first == approved, firstLookups.count >= 2,
+              firstLookups.dropFirst().allSatisfy({ $0 == unresolved }),
+              proxy.connectedDestinations.isEmpty, server.requests.isEmpty else {
+            XCTFail("Expected an actual CONNECT DNS denial before the loopback origin was reached.")
+            return
+        }
+
+        resolver.replaceAnswers([["127.0.0.1"]])
+        let later = try request(affected, path: "transport-failure")
+        guard later.isFailure,
+              proxy.connectedDestinations.contains(where: { $0.address == IPAddress(literal: "127.0.0.1") }),
+              server.requests.contains(where: { $0.hasPrefix("GET /transport-failure ") }) else {
+            XCTFail("Expected the later CONNECT to resolve and reach the loopback origin that drops the reply.")
+            return
+        }
+
+        let control = makeClient(resolver: TestResolver(answers: [host: ["127.0.0.1"]]))
+        defer { control.close() }
+        let clean = try request(control, path: "transport-control")
+        let staleMessage = NetworkDenial.unresolvable(host: host).localizedDescription
+            .trimmingCharacters(in: .punctuationCharacters)
+        guard clean.isFailure, clean.error?.localizedCaseInsensitiveContains(staleMessage) != true,
+              server.requests.contains(where: { $0.hasPrefix("GET /transport-control ") }) else {
+            XCTFail("Expected an independent transport failure against the same loopback origin.")
+            return
+        }
+
+        XCTAssertFalse(later.error?.localizedCaseInsensitiveContains(staleMessage) == true,
+                       "The resolved request reported the previous DNS denial. Clean transport control: \(clean)")
     }
 
     func testProxySpeaksOnlyConnect() throws {

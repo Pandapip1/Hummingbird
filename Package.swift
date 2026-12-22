@@ -194,7 +194,7 @@ let package = Package(
     products: products,
     dependencies: [
         .package(url: "https://github.com/scinfu/SwiftSoup.git", from: "2.7.0"),
-        .package(url: "https://github.com/apple/swift-crypto.git", from: "4.0.0"),
+        .package(url: "https://github.com/Pandapip1/swift-crypto.git", branch: "work/pandapipbot/securitykey"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),
         .package(url: "https://github.com/fwcd/swift-qrcode-generator.git", from: "1.0.0"),
         .package(path: "Vendor/SwiftOpenUI"),

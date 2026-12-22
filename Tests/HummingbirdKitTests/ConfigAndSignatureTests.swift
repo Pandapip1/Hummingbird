@@ -1,10 +1,5 @@
 import XCTest
-#if canImport(Security)
 import Security
-#else
-import Crypto
-import _CryptoExtras
-#endif
 @testable import HummingbirdKit
 
 final class ConfigAndSignatureTests: XCTestCase {
@@ -49,7 +44,6 @@ final class ConfigAndSignatureTests: XCTestCase {
 
     // MARK: signature
 
-    #if canImport(Security)
     private func der(tag: UInt8, _ body: [UInt8]) -> [UInt8] {
         var out: [UInt8] = [tag]
         if body.count < 0x80 { out.append(UInt8(body.count)) }
@@ -71,13 +65,6 @@ final class ConfigAndSignatureTests: XCTestCase {
         let sig = try XCTUnwrap(SecKeyCreateSignature(priv, .rsaSignatureMessagePKCS1v15SHA512, Data(script.utf8) as CFData, &err) as Data?)
         return (Data(spki).base64EncodedString(), sig.base64EncodedString())
     }
-    #else
-    private func sign(_ script: String) throws -> (String, String) {
-        let key = try _RSA.Signing.PrivateKey(keySize: .bits2048)
-        let sig = try key.signature(for: SHA512.hash(data: Data(script.utf8)), padding: .insecurePKCS1v1_5)
-        return (key.publicKey.derRepresentation.base64EncodedString(), sig.rawRepresentation.base64EncodedString())
-    }
-    #endif
 
     func testSignatureRoundTrip() throws {
         let script = "source.getHome = function() { return new VideoPager([], false); };"

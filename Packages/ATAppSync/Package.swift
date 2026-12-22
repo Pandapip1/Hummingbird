@@ -8,7 +8,7 @@ let package = Package(
     dependencies: [
         .package(path: "../ATProtoKit"),
         .package(path: "../../Vendor/SwiftOpenUI"),
-        .package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0"),
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "4.0.0"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),
     ],
     targets: [

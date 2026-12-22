@@ -1,8 +1,8 @@
 # Linux platform abstractions: three decisions
 
-Status: proposed, nothing implemented. Each section gives the cause, the
-options with their costs, and a recommendation. The decisions are the
-maintainer's.
+Status: decided 2026-12-22 (see "Decisions" at the end); implementation in
+progress. Each section gives the cause, the options with their costs, and the
+recommendation that was put to the maintainer.
 
 ## Where this comes from
 
@@ -120,3 +120,56 @@ Questions:
   needs approval.
 - Build the Linux GTK package again and re-enable it on edamame (nixos
   `programs.hummingbird-gtk.enable`), then bump the pin.
+
+## Decisions (2026-12-22, maintainer)
+
+Direction: SwiftOpenUI's stand-in modules implement the missing Apple APIs, so
+Hummingbird's code runs unchanged on Linux. Every API behaves as Apple
+documents it and is tested against known vectors. Tests come first, in each
+project's own test form. Linux builds run on edamame through the queue.
+
+1. Plugin browser: build it. The WebKit stand-in on the GTK backend gets the
+   `WKWebView` surface `PluginBrowserPackage` uses (navigation, script message
+   handlers, content rule lists, proxy configuration), so the containment in
+   `PluginSecurity.md` holds on Linux. Option C, not A. Branch
+   `work/pandapipbot/soui-webkit-wkwebview` in the fork.
+2. RSA verification: implement the `SecKey*` APIs `ScriptSignature` uses in
+   SwiftOpenUI's `Security` stand-in, backed by swift-crypto `_CryptoExtras`.
+   `ScriptSignature.verify` keeps one source path. Real signed plugins are
+   fixtures. Branch `work/pandapipbot/soui-security-seckey`.
+3. Credential vault: implement `accounts()` on Linux (Secret Service
+   attributes, no secret read). Same branch as 2.
+4. `NSURLAuthenticationMethodServerTrust`: the same principle (provide the
+   missing Foundation API in the stand-in layer, or the corelibs-foundation
+   fork). Not implemented: the semantics are an open question, below.
+5. The mechanical fixes in this note, and a Linux compile check in
+   Hummingbird's hooks and CI. Branches `work/pandapipbot/linux-mech`
+   (Hummingbird) and `work/pandapipbot/soui-mech` (fork).
+
+## Open question: server trust on Linux (`HostHTTP.swift`)
+
+What the code does today: on a server-trust challenge it answers
+`.performDefaultHandling`; every other challenge is rejected. There is no
+pinning in `HostHTTP`.
+
+What Apple does: `URLSession` raises the challenge only when it needs a
+decision; default handling evaluates the chain against the system trust store
+with App Transport Security rules (TLS 1.2 or later, certificate checks).
+
+What swift-corelibs-foundation does: libcurl validates against the system CA
+bundle and never raises a server-trust challenge to the delegate. The
+constant `NSURLAuthenticationMethodServerTrust` is marked unavailable.
+
+So providing the constant alone would compile and change nothing: the branch
+would never run on Linux. The decision is what Linux must guarantee:
+
+- Q6. Is "validate with libcurl and the system CA bundle, no delegate call"
+  the accepted Linux behaviour (the constant is then provided with Apple's
+  value and the branch is dead on Linux), or must Linux evaluate trust itself
+  (a stand-in `SecTrust` evaluated with OpenSSL or swift-crypto against the
+  system store, called from a corelibs-foundation fork that raises the
+  challenge)?
+- Q7. Is pinning wanted for the plugin egress proxy hop (TLS stays end to end,
+  so the pin would be on the origin, per plugin) or only default validation?
+- Q8. Minimum TLS version and revocation checks: match ATS (TLS 1.2, no
+  revocation requirement), or stricter?

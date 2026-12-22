@@ -1,10 +1,5 @@
 import Foundation
-#if canImport(Security)
 import Security
-#else
-import Crypto
-import _CryptoExtras
-#endif
 
 /// A plugin's script exactly as its author published it. The only way to
 /// make one is `ScriptSignature.check`, which verifies the signature when the
@@ -60,7 +55,6 @@ enum ScriptSignature {
               let spki = Data(base64Encoded: stripWhitespace(publicKeyBase64)),
               let pkcs1 = rsaPublicKeyBody(fromSPKI: spki) else { return false }
         let message = Data(script.utf8)
-        #if canImport(Security)
         let attrs: [CFString: Any] = [
             kSecAttrKeyType: kSecAttrKeyTypeRSA,
             kSecAttrKeyClass: kSecAttrKeyClassPublic,
@@ -68,11 +62,6 @@ enum ScriptSignature {
         var error: Unmanaged<CFError>?
         guard let key = SecKeyCreateWithData(pkcs1 as CFData, attrs as CFDictionary, &error) else { return false }
         return SecKeyVerifySignature(key, .rsaSignatureMessagePKCS1v15SHA512, message as CFData, sig as CFData, &error)
-        #else
-        guard let key = try? _RSA.Signing.PublicKey(derRepresentation: spki) else { return false }
-        return key.isValidSignature(_RSA.Signing.RSASignature(rawRepresentation: sig),
-                                    for: SHA512.hash(data: message), padding: .insecurePKCS1v1_5)
-        #endif
     }
 
     private static func stripWhitespace(_ s: String) -> String {

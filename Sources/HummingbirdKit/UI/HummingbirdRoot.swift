@@ -1,4 +1,8 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Observation
 import PluginEngine
 import os
 import SwiftOpenUI

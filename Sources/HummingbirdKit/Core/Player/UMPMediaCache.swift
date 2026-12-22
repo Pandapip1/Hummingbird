@@ -182,7 +182,7 @@ actor UMPMediaCache {
         let fd = systemOpen(url.path, writable ? O_RDWR : O_RDONLY)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(fd) }
-        let page = Int64(sysconf(_SC_PAGESIZE))
+        let page = Int64(sysconf(Int32(_SC_PAGESIZE)))
         let aligned = offset / page * page
         let delta = Int(offset - aligned)
         let mappedLength = delta + length

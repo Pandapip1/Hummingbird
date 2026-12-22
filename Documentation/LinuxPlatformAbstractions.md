@@ -189,4 +189,43 @@ Design answers (maintainer, 2026-12-22):
   overridden in `swiftPackages.overrideScope`, so every Swift package gets the
   fork and the Swift toolchain set rebuilds through the queue.
 
-Backlog: upstream the corelibs-foundation patch (needs approval).
+- Version guard: none. Only the 6.2 bootstrap Foundation is excluded from the
+  corelibs override, so a Swift bump fails loudly if the patches do not apply.
+- API surface: the fork's extra APIs (`_serverTrustError`,
+  `URLCredential(_serverCertificateChain:)`) are accepted. One verification
+  path: the stand-in never evaluates the chain itself.
+- Apple behaviours (`.rejectProtectionSpace`, `.forSession` persistence,
+  `.useCredential` with a non-trust credential, host matching including
+  wildcards, which delegate level gets the challenge) are verified against
+  real URLSession on macOS, with tests, and Linux matches what Apple does.
+
+## Plugin browser and the rest of the stand-in layer
+
+Maintainer decisions, 2026-12-22:
+
+- Linux compile check: stays at pre-commit; uses only the edamame builder,
+  pinned in the script (never nixbuild or berry); host architecture only. No
+  checker is skipped.
+- `WKNavigationAction.shouldPerformDownload`: fork WebKitGTK and add the
+  download attribute to `WebKitNavigationAction`, with a test. No stopgap.
+  Upstreaming waits for approval.
+- Proxy: a SwiftOpenUI `Network` stand-in module providing `ProxyConfiguration`
+  and `NWEndpoint` (and what Hummingbird uses from Network), so
+  `canImport(Network)` is true on Linux and Hummingbird runs unchanged. The
+  behaviour of `pinsURLSessionConnections` and `PluginEgressProxy.apply(to:)`
+  is checked against Apple's.
+- `PluginEgressProxy` accepts absolute-form HTTP with the same egress policy
+  (allow-list, containment), with tests.
+- One WebKitGTK binding: `WebPage`'s GTK backend is rebuilt on `WKWebView`, as
+  Apple's `WebPage` sits on `WKWebView`; the old binding is removed.
+- SecKey matches Apple: trailing bytes after the key DER are accepted;
+  `kSecReturnAttributes` with `kSecReturnData`, and `kSecMatchLimitAll` with
+  data, are supported (unlock prompts as Secret Service requires); the full
+  `SecKeyAlgorithm` set is implemented. Each has tests against Apple's
+  framework on the Mac.
+- nixos: edamame drops the package until it builds
+  (`programs.hummingbird-gtk.enable = false`), and the pins are refreshed from
+  the repo's `nix/*.nix`.
+
+Backlog: upstream the corelibs-foundation patch and the WebKitGTK patch (need
+approval).

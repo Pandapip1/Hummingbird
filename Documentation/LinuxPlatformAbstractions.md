@@ -139,37 +139,54 @@ project's own test form. Linux builds run on edamame through the queue.
    fixtures. Branch `work/pandapipbot/soui-security-seckey`.
 3. Credential vault: implement `accounts()` on Linux (Secret Service
    attributes, no secret read). Same branch as 2.
-4. `NSURLAuthenticationMethodServerTrust`: the same principle (provide the
-   missing Foundation API in the stand-in layer, or the corelibs-foundation
-   fork). Not implemented: the semantics are an open question, below.
+4. `NSURLAuthenticationMethodServerTrust`: the same principle. The stand-in
+   layer and a corelibs-foundation fork provide it and raise the challenge
+   (see "Server trust on Linux").
 5. The mechanical fixes in this note, and a Linux compile check in
    Hummingbird's hooks and CI. Branches `work/pandapipbot/linux-mech`
    (Hummingbird) and `work/pandapipbot/soui-mech` (fork).
 
-## Open question: server trust on Linux (`HostHTTP.swift`)
+## Server trust on Linux (`HostHTTP.swift`)
 
-What the code does today: on a server-trust challenge it answers
+What the code does: on a server-trust challenge it answers
 `.performDefaultHandling`; every other challenge is rejected. There is no
 pinning in `HostHTTP`.
 
-What Apple does: `URLSession` raises the challenge only when it needs a
-decision; default handling evaluates the chain against the system trust store
-with App Transport Security rules (TLS 1.2 or later, certificate checks).
+What Apple does: `URLSession` raises the challenge when it needs a decision;
+default handling evaluates the chain against the system trust store with App
+Transport Security rules.
 
 What swift-corelibs-foundation does: libcurl validates against the system CA
 bundle and never raises a server-trust challenge to the delegate. The
 constant `NSURLAuthenticationMethodServerTrust` is marked unavailable.
 
-So providing the constant alone would compile and change nothing: the branch
-would never run on Linux. The decision is what Linux must guarantee:
+Decisions (maintainer, 2026-12-22):
 
-- Q6. Is "validate with libcurl and the system CA bundle, no delegate call"
-  the accepted Linux behaviour (the constant is then provided with Apple's
-  value and the branch is dead on Linux), or must Linux evaluate trust itself
-  (a stand-in `SecTrust` evaluated with OpenSSL or swift-crypto against the
-  system store, called from a corelibs-foundation fork that raises the
-  challenge)?
-- Q7. Is pinning wanted for the plugin egress proxy hop (TLS stays end to end,
-  so the pin would be on the origin, per plugin) or only default validation?
-- Q8. Minimum TLS version and revocation checks: match ATS (TLS 1.2, no
-  revocation requirement), or stricter?
+- Q6: raise the challenge like Apple. A `SecTrust` stand-in in SwiftOpenUI's
+  `Security` module (branch `work/pandapipbot/soui-sectrust`), and a fork of
+  swift-corelibs-foundation, Pandapip1/swift-corelibs-foundation, branch
+  `work/pandapipbot/server-trust-challenge`, as a visible, upstreamable patch
+  that raises the server-trust challenge to the delegate. `HostHTTP`'s handler
+  then runs on Linux exactly as on Apple, unchanged.
+- Q7: no pinning. Default CA validation only, as today.
+- Q8: match ATS: TLS 1.2 minimum, no revocation requirement.
+
+Design answers (maintainer, 2026-12-22):
+
+- When the challenge is raised: during the TLS handshake, like Apple, with
+  `CURLOPT_SSL_CTX_FUNCTION` and an OpenSSL verify callback. The delegate sees
+  the real chain and can override. Costs: Foundation is tied to OpenSSL (other
+  curl TLS backends cannot use the path), and the callback blocks curl's work
+  queue while the delegate answers, which stalls the session's other
+  transfers.
+- Who owns the Apple names: the stand-in. The corelibs fork exposes a
+  non-Apple `_serverCertificateChain`; SwiftOpenUI's `Security` stand-in adds
+  `serverTrust`, `URLCredential(trust:)` and `SecTrustEvaluateWithError`.
+- Tests: an `openssl s_server` subprocess with a throwaway CA installed through
+  `SSL_CERT_FILE`. OpenSSL 3.x already refuses TLS 1.0 and 1.1, so the TLS 1.2
+  minimum test loads a permissive `OPENSSL_CONF` to fail before the fix.
+- How nix consumes the fork: whole Swift scope. `swift-corelibs-foundation` is
+  overridden in `swiftPackages.overrideScope`, so every Swift package gets the
+  fork and the Swift toolchain set rebuilds through the queue.
+
+Backlog: upstream the corelibs-foundation patch (needs approval).

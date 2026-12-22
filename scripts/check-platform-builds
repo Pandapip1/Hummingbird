@@ -4,13 +4,13 @@ set -euo pipefail
 repository="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repository"
 
+echo "==> Testing scripts"
+Tests/Scripts/check-gtk-build.test.sh
+
 echo "==> Building native Swift package"
 swift build --scratch-path .build/pre-commit/native
 
-echo "==> Building GTK application"
-SWIFTOPENUI_BACKEND=gtk swift build \
-  --scratch-path .build/pre-commit/gtk \
-  --product Hummingbird-gtk
+./scripts/check-gtk-build
 
 if [[ "$(uname -s)" != Darwin ]]; then
   exit 0

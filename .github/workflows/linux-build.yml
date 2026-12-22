@@ -1,0 +1,17 @@
+name: Linux build
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  hummingbird-gtk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: cachix/install-nix-action@v31
+      - run: nix build --no-link --print-build-logs ".?submodules=1#packages.x86_64-linux.hummingbird-gtk"

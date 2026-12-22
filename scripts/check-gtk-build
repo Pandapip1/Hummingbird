@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repository="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repository"
+
+queue="${HUMMINGBIRD_QUEUE_DIR:?set HUMMINGBIRD_QUEUE_DIR to the job queue directory of this machine (queue-mac/ on the Mac, queue/ on a Linux server)}"
+queue_job_id=2899
+mac_estimated_minutes=25
+
+case "$(uname -s)" in
+  Darwin)
+    echo "==> Building GTK application through the Mac queue"
+    MACLOCK_EST_MIN="$mac_estimated_minutes" "$queue/../tools/maclock" \
+      nix develop --command env SWIFTOPENUI_BACKEND=gtk \
+      swift build --scratch-path .build/pre-commit/gtk --product Hummingbird-gtk
+    ;;
+  Linux)
+    case "$(uname -m)" in
+      x86_64) system=x86_64-linux ;;
+      aarch64) system=aarch64-linux ;;
+      *)
+        echo "error: no Linux package for host architecture $(uname -m)" >&2
+        exit 1
+        ;;
+    esac
+    echo "==> Building Linux package hummingbird-gtk ($system) through the queue"
+    derivation="$(nix eval --raw ".?submodules=1#packages.$system.hummingbird-gtk.drvPath")"
+    since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    package_job="$("$queue/qsub-nix" --id "$queue_job_id" "$derivation" | awk 'END { print $2 }')"
+    if [[ -z "$package_job" ]]; then
+      echo "hummingbird-gtk is already built"
+      exit 0
+    fi
+    result="$("$queue/qwait" --since "$since" "$package_job")"
+    echo "$result"
+    grep -q ' rc=0 ' <<<"$result"
+    ;;
+  *)
+    echo "error: no GTK build for $(uname -s)" >&2
+    exit 1
+    ;;
+esac

@@ -227,5 +227,23 @@ Maintainer decisions, 2026-12-22:
   (`programs.hummingbird-gtk.enable = false`), and the pins are refreshed from
   the repo's `nix/*.nix`.
 
-Backlog: upstream the corelibs-foundation patch and the WebKitGTK patch (need
-approval).
+- The pre-commit Linux check: submitted through the host machine's queue
+  (`qsub-nix` on edamame, the Mac queue on the Mac), and waited for. It builds
+  the host's own platform only (aarch64-darwin on the Mac, x86_64-linux on
+  edamame): no emulated cross-architecture build and no remote builder. On a
+  Mac the existing GTK build in the hook is that check, through the queue, as
+  one entry point.
+- Server trust, host mismatch: the fork's API gets a host-mismatch value, so
+  Linux reports -67602 like Apple.
+- Server trust, 825 days: Linux enforces Apple's 825-day leaf-certificate
+  limit as policy code in the verify callback, with tests. Fixtures use leaves
+  of at most 825 days; the throwaway CA may stay long-lived if Apple allows it
+  (checked against Apple).
+- SecKey: swift-crypto is forked (Pandapip1/swift-crypto, visible upstreamable
+  patches) and the stand-in matches Apple's SecKey fully: SHA224 variants, raw
+  RSA, the digest-input variants, encryption, and the EC key types and
+  operations Apple offers, with tests against Security.framework on the Mac. A
+  nix override consumes the fork (whole Swift scope).
+
+Backlog: upstream the corelibs-foundation patch, the WebKitGTK patch and the
+swift-crypto patches (need approval).

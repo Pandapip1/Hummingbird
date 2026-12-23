@@ -6,6 +6,19 @@ on:
   pull_request:
 
 jobs:
+  swiftpm-pins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - run: Tests/Scripts/check-swiftpm-pins.test.sh
+      - run: nix develop --command swift package resolve
+      - run: ./scripts/check-swiftpm-pins
+
   hummingbird-gtk:
     runs-on: ubuntu-24.04
     timeout-minutes: 120

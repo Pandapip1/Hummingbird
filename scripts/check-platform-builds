@@ -6,9 +6,12 @@ cd "$repository"
 
 echo "==> Testing scripts"
 Tests/Scripts/check-gtk-build.test.sh
+Tests/Scripts/check-swiftpm-pins.test.sh
 
 echo "==> Building native Swift package"
 swift build --scratch-path .build/pre-commit/native
+
+./scripts/check-swiftpm-pins
 
 ./scripts/check-gtk-build
 

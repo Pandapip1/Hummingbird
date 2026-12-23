@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repository="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repository"
+
+pins="$(realpath "${1:-$repository/nix/swiftpm-pins.nix}")"
+resolved="$(realpath "${2:-$repository/Package.resolved}")"
+
+if [[ ! -f "$resolved" ]]; then
+  echo "error: $resolved does not exist; run swift package resolve first" >&2
+  exit 1
+fi
+
+problems="$(PINS="$pins" RESOLVED="$resolved" nix eval --raw --impure --expr '
+let
+  pins = import (/. + builtins.getEnv "PINS");
+  resolved = builtins.fromJSON (builtins.readFile (/. + builtins.getEnv "RESOLVED"));
+  resolvedByIdentity = builtins.listToAttrs (map (pin: { name = pin.identity; value = pin; }) resolved.pins);
+  differences = what: pinned: actual:
+    if pinned == actual then [ ] else [ "${what}: pin file has ${toString pinned}, Package.resolved has ${toString actual}" ];
+  pinnedIdentities = map (dependency: dependency.identity) (builtins.attrValues pins.deps);
+  checkResolved = pin:
+    if builtins.elem pin.identity pinnedIdentities then [ ] else [ "${pin.identity}: in Package.resolved but not in the pin file" ];
+  checkDependency = name: dependency:
+    let
+      actual = resolvedByIdentity.${dependency.identity} or null;
+    in
+    if actual == null then
+      [ "${name}: not in Package.resolved" ]
+    else
+      differences "${name} location" dependency.location actual.location
+      ++ differences "${name} revision" dependency.revision actual.state.revision
+      ++ differences "${name} version" dependency.version actual.state.version;
+in
+builtins.concatStringsSep "\n" (
+  differences "originHash" pins.originHash resolved.originHash
+  ++ builtins.concatLists (builtins.attrValues (builtins.mapAttrs checkDependency pins.deps))
+  ++ builtins.concatLists (map checkResolved resolved.pins)
+)
+')"
+
+if [[ -n "$problems" ]]; then
+  echo "error: nix/swiftpm-pins.nix does not match Package.resolved:" >&2
+  echo "$problems" >&2
+  exit 1
+fi

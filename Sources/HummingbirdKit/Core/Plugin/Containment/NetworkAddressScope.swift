@@ -34,22 +34,27 @@ struct IPAddress: Hashable, Sendable, CustomStringConvertible {
         self.bytes = bytes
     }
 
-    /// Parses a literal (dotted quad, or IPv6 with or without brackets and zone).
+    /// Parses a literal as the system resolver does for a host it connects to (`AI_NUMERICHOST`):
+    /// every IPv4 spelling it accepts (`127.1`, `2130706433`, `0x7f.1`, ...), and IPv6 with or
+    /// without brackets and zone. Spellings it would not treat as an address are names.
     init?(literal raw: String) {
         var host = raw
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
-        var v4 = in_addr()
-        if inet_pton(AF_INET, host, &v4) == 1 {
-            self.bytes = withUnsafeBytes(of: &v4) { Array($0) }
-            return
-        }
         let unscoped = host.split(separator: "%", maxSplits: 1).first.map(String.init) ?? host
-        var v6 = in6_addr()
-        if inet_pton(AF_INET6, unscoped, &v6) == 1 {
-            self.bytes = withUnsafeBytes(of: &v6) { Array($0) }
-            return
+        var hints = addrinfo()
+        hints.ai_flags = AI_NUMERICHOST
+        var result: UnsafeMutablePointer<addrinfo>?
+        guard !unscoped.isEmpty, getaddrinfo(unscoped, nil, &hints, &result) == 0, let info = result else { return nil }
+        defer { freeaddrinfo(result) }
+        guard let address = info.pointee.ai_addr else { return nil }
+        switch info.pointee.ai_family {
+        case AF_INET:
+            bytes = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin_addr) { Array($0) } }
+        case AF_INET6:
+            bytes = address.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) } }
+        default:
+            return nil
         }
-        return nil
     }
 
     var isIPv4: Bool { bytes.count == 4 }

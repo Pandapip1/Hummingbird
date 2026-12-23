@@ -350,7 +350,8 @@ struct PluginNetworkPolicy: Sendable {
     /// address by its form. (Fetches still go through `check`.)
     func mayReference(_ url: URL) -> Bool {
         let scheme = url.scheme?.lowercased() ?? ""
-        guard scheme == "http" || scheme == "https", let host = url.host(percentEncoded: false) else { return false }
+        guard scheme == "http" || scheme == "https", let rawHost = url.host(percentEncoded: false) else { return false }
+        let host = Self.normalizedHost(rawHost)
         if let literal = IPAddress(literal: host), !literal.scope.isPublic { return false }
         if AddressClassifier.isLocalName(host) { return false }
         return allowListed(host: host, port: url.port ?? (scheme == "https" ? 443 : 80))

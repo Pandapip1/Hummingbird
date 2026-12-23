@@ -87,6 +87,25 @@ final class NetworkAddressScopeTests: XCTestCase {
         return try JSONDecoder().decode(PluginConfig.self, from: json)
     }
 
+    /// Apple's and Linux's proxyConfigurations connect loopback directly, never through the egress
+    /// proxy, so every spelling of loopback must be refused by the policy itself, before any DNS.
+    func testEveryLoopbackSpellingIsLocalWithoutApproval() throws {
+        let port = 8_096
+        let policy = PluginNetworkPolicy(config: try config(["everywhere"]), approvals: [], resolver: TestResolver.publicOnly)
+        let spellings = [
+            "127.0.0.1", "127.8.9.10", "127.0.0.1.", "127.1", "2130706433", "0x7f000001", "0x7f.1",
+            "[::1]", "[0:0:0:0:0:0:0:1]", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[::FFFF:7F00:1]",
+            "localhost", "LOCALHOST", "localhost.", "LocalHost.",
+        ]
+        for spelling in spellings {
+            let url = try XCTUnwrap(URL(string: "http://\(spelling):\(port)/x"), spelling)
+            guard case .failure(.localNotApproved) = policy.precheck(url: url) else { return XCTFail("precheck let \(spelling) through") }
+            guard case .failure(.localNotApproved) = policy.check(url: url) else { return XCTFail("check let \(spelling) through") }
+            XCTAssertFalse(policy.mayReference(url), spelling)
+            XCTAssertFalse(PluginBrowserPolicy.allowsNavigation(to: url, policy: policy), spelling)
+        }
+    }
+
     func testAllowListIncludingPortsAndWildcards() throws {
         let policy = PluginNetworkPolicy(config: try config(["api.example.com", ".media.example.org", "*.cdn.test", "host.test:8443"]),
                                          approvals: [], resolver: TestResolver.publicOnly)

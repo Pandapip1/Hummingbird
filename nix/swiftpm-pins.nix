@@ -16,7 +16,7 @@
   # SwiftPM recomputes this from the manifests and re-resolves (i.e. tries to
   # reach the network, which fails in the sandbox) if the pin file disagrees, so
   # it has to match .build/Package.resolved exactly.
-  originHash = "db95728f556103d36a335fcaa1e1f0ef63948b821827d179ae05f56f491bfa0d";
+  originHash = "3da49e2d7f8e612426f7a7f5d83bb3afae74c607bace1fa4c1edec9bbb636136";
 
   deps = {
     swift-asn1 = {
@@ -24,27 +24,72 @@
       identity = "swift-asn1";
       name = "swift-asn1";
       location = "https://github.com/apple/swift-asn1.git";
-      revision = "3b6410f7dee09eb33cdd26260c5fd47fda19b0e2";
-      version = "1.7.3";
-      hash = "sha256-Y4MWePdGwLH8wVs9oFnwUUD7YU+WhOnT2rLyxgENIT8=";
+      revision = "298eca20ac3bff311aea140d21ee221f1cc04460";
+      version = "1.8.1";
+      hash = "sha256-589+h9CDOWTqLkyyHV9rwWS0wrXxPc41VC01MTu+lOw=";
+    };
+    swift-atomics = {
+      subpath = "swift-atomics";
+      identity = "swift-atomics";
+      name = "swift-atomics";
+      location = "https://github.com/apple/swift-atomics.git";
+      revision = "0442cb5a3f98ab802acb777929fdb446bda11a34";
+      version = "1.3.1";
+      hash = "sha256-ltWzlf0+XxMCR9xiFVGnQ35DueAp22mPRLadbTfnEPA=";
+    };
+    swift-collections = {
+      subpath = "swift-collections";
+      identity = "swift-collections";
+      name = "swift-collections";
+      location = "https://github.com/apple/swift-collections.git";
+      revision = "c423e344e9d88520855da70b8e51c38624895e8b";
+      version = "1.7.8";
+      hash = "sha256-Hp+lMkL3mpLLBtvNNmRcR+cgQnqxe5ajyJOHFIhh5qo=";
     };
     swift-crypto = {
       subpath = "swift-crypto";
       identity = "swift-crypto";
       name = "swift-crypto";
       location = "https://github.com/apple/swift-crypto.git";
-      revision = "95ba0316a9b733e92bb6b071255ff46263bbe7dc";
-      version = "3.15.1";
-      hash = "sha256-RzoUBx4l12v0ZamSIAEpHHCRQXxJkXJCwVBEj7Qwg9I=";
+      revision = "da9d28d69ebe3894b18376c8f2395c2f37b8448f";
+      version = "4.5.2";
+      hash = "sha256-el/xcTRZhTtyoTC8njY0ygsvRvQYeiRVFGDIntcP/IU=";
+    };
+    swift-nio = {
+      subpath = "swift-nio";
+      identity = "swift-nio";
+      name = "swift-nio";
+      location = "https://github.com/apple/swift-nio.git";
+      revision = "ba59188d8fe2b3ae302e70d8836c62a0d50fc38d";
+      version = "2.106.1";
+      hash = "sha256-lWH8793cj55KtUlxUPr4vLydHiyQj4XVYgCLM0qJwjU=";
+    };
+    swift-qrcode-generator = {
+      subpath = "swift-qrcode-generator";
+      identity = "swift-qrcode-generator";
+      name = "swift-qrcode-generator";
+      location = "https://github.com/fwcd/swift-qrcode-generator.git";
+      revision = "5ca09b6a2ad190f94aa3d6ddef45b187f8c0343b";
+      version = "1.0.3";
+      hash = "sha256-WTIn+AYbazzU5xr78H43Pp1OQYmTp9IkTvezBaiXm9M=";
+    };
+    swift-system = {
+      subpath = "swift-system";
+      identity = "swift-system";
+      name = "swift-system";
+      location = "https://github.com/apple/swift-system.git";
+      revision = "97add3185a407c9c2a8b5a09578c49bda2706dba";
+      version = "1.9.1";
+      hash = "sha256-c0AHCN7Nj9C/j8ZBEMk4PMedBTkcqaZj1KZv6uRBAKQ=";
     };
     swiftsoup = {
       subpath = "SwiftSoup";
       identity = "swiftsoup";
       name = "SwiftSoup";
       location = "https://github.com/scinfu/SwiftSoup.git";
-      revision = "18b80329749eca5ea29fc50211dca5c7eff5bfec";
-      version = "2.13.9";
-      hash = "sha256-2zO+qXO7s6KwPK4BKcon+TgOtjfNicfGHHKHOObP0Uo=";
+      revision = "55eb40465437a832f1d1c8b633fae1ee4adac5f4";
+      version = "2.15.1";
+      hash = "sha256-B1T5atQXuKZSchWFhwYep54Y95YEAKRGfnnBEUVn+JM=";
     };
   };
 }

@@ -13,7 +13,10 @@ import Network
 /// `PluginNetworkPolicy`, and connects to exactly that checked address, so a
 /// DNS answer that changes between check and connect (rebinding) cannot send
 /// the connection anywhere else. TLS stays end to end between the client and
-/// the origin: the proxy only ever sees `CONNECT host:port`.
+/// the origin: for TLS the proxy only ever sees `CONNECT host:port`. Plain
+/// http through an HTTP proxy arrives in absolute form (libsoup, so WebKitGTK,
+/// sends it that way); it is checked the same way and sent to the origin in
+/// origin form, one request per upstream connection.
 ///
 /// One proxy per plugin runtime, on an ephemeral 127.0.0.1 port. Denials are
 /// remembered per host:port so the failed request reports why.
@@ -140,9 +143,24 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
 
     private enum State { case readingHead, checking, connecting, done }
 
+    enum Request: Equatable {
+        case tunnel(host: String, port: Int)
+        case forward(host: String, port: Int, head: String)
+
+        var host: String {
+            switch self { case .tunnel(let host, _), .forward(let host, _, _): host }
+        }
+        var port: Int {
+            switch self { case .tunnel(_, let port), .forward(_, let port, _): port }
+        }
+    }
+
+    static let httpPort = 80
+
     private let shared: PluginEgressProxy.Shared
     private var state = State.readingHead
     private var buffered: ByteBuffer?
+    private var request: Request?
 
     init(shared: PluginEgressProxy.Shared) { self.shared = shared }
 
@@ -167,12 +185,12 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
         }
         let head = String(decoding: view[view.startIndex..<end.lowerBound], as: UTF8.self)
         buffered!.moveReaderIndex(forwardBy: end.upperBound - view.startIndex)
-        let requestLine = head.split(separator: "\r\n", maxSplits: 1).first.map(String.init) ?? ""
-        let parts = requestLine.split(separator: " ")
-        guard parts.count == 3, parts[0] == "CONNECT", let (host, port) = Self.authority(String(parts[1])) else {
+        guard let request = Self.request(head: head) else {
             refuse(context, status: "405 Method Not Allowed")
             return
         }
+        self.request = request
+        let host = request.host, port = request.port
         guard shared.active.withLock({ $0 }) < shared.maximumConnections else {
             refuse(context, status: "503 Service Unavailable")
             return
@@ -188,13 +206,39 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
         }
     }
 
-    static func authority(_ text: String) -> (String, Int)? {
+    static func request(head: String) -> Request? {
+        let lines = head.components(separatedBy: "\r\n")
+        let parts = lines[0].split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[2].hasPrefix("HTTP/") else { return nil }
+        if parts[0] == "CONNECT" {
+            return authority(String(parts[1])).map { .tunnel(host: $0.0, port: $0.1) }
+        }
+        let scheme = "http://"
+        guard parts[1].lowercased().hasPrefix(scheme) else { return nil }
+        let rest = parts[1].dropFirst(scheme.count)
+        let authorityEnd = rest.firstIndex { $0 == "/" || $0 == "?" || $0 == "#" } ?? rest.endIndex
+        let authorityText = String(rest[..<authorityEnd])
+        guard !authorityText.contains("@"), let (host, port) = authority(authorityText, defaultPort: httpPort) else { return nil }
+        let target = rest[authorityEnd...].prefix { $0 != "#" }
+        let path = target.hasPrefix("/") ? String(target) : "/" + target
+        let dropped: Set<String> = ["connection", "keep-alive", "te", "trailer", "upgrade"]
+        let headers = lines.dropFirst().filter { line in
+            let name = line.prefix { $0 != ":" }.lowercased()
+            return !name.hasPrefix("proxy-") && !dropped.contains(name)
+        }
+        let forwarded = ["\(parts[0]) \(path) \(parts[2])"] + headers + ["Connection: close"]
+        return .forward(host: host, port: port, head: forwarded.joined(separator: "\r\n") + "\r\n\r\n")
+    }
+
+    static func authority(_ text: String, defaultPort: Int? = nil) -> (String, Int)? {
         if text.hasPrefix("["), let close = text.firstIndex(of: "]") {
             let host = String(text[text.index(after: text.startIndex)..<close])
             let rest = text[text.index(after: close)...]
+            if rest.isEmpty, let defaultPort { return (host, defaultPort) }
             guard rest.hasPrefix(":"), let port = Int(rest.dropFirst()) else { return nil }
             return (host, port)
         }
+        if !text.contains(":"), !text.isEmpty, let defaultPort { return (text, defaultPort) }
         guard let colon = text.lastIndex(of: ":"), let port = Int(text[text.index(after: colon)...]) else { return nil }
         let host = String(text[..<colon])
         guard !host.isEmpty, !host.contains(":") else { return nil }
@@ -246,7 +290,10 @@ private final class ConnectHandler: ChannelInboundHandler, RemovableChannelHandl
             context.close(promise: nil)
             return
         }
-        context.writeAndFlush(wrapOutboundOut(ByteBuffer(string: "HTTP/1.1 200 Connection Established\r\n\r\n")), promise: nil)
+        switch request {
+        case .forward(_, _, let head): upstream.writeAndFlush(ByteBuffer(string: head), promise: nil)
+        case .tunnel, nil: context.writeAndFlush(wrapOutboundOut(ByteBuffer(string: "HTTP/1.1 200 Connection Established\r\n\r\n")), promise: nil)
+        }
         if let rest = buffered, rest.readableBytes > 0 { upstream.writeAndFlush(rest, promise: nil) }
         buffered = nil
         context.pipeline.syncOperations.removeHandler(context: context, promise: nil)

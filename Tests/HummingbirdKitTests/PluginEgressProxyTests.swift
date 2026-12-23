@@ -132,12 +132,57 @@ final class PluginEgressProxyTests: XCTestCase {
         XCTAssertEqual(server.requests.count, 1)
     }
 
-    func testProxySpeaksOnlyConnect() throws {
+    func testProxySpeaksOnlyConnectAndAbsoluteFormHTTP() throws {
         let policy = PluginNetworkPolicy(config: try config(["everywhere"]), approvals: [], resolver: TestResolver.publicOnly)
         let proxy = try PluginEgressProxy.start(policy: policy)
         defer { proxy.close() }
-        let reply = try rawExchange(port: proxy.port, "GET http://example.invalid/ HTTP/1.1\r\nHost: example.invalid\r\n\r\n")
-        XCTAssertTrue(reply.hasPrefix("HTTP/1.1 405"), reply)
+        for head in ["GET / HTTP/1.1\r\nHost: example.invalid\r\n\r\n",
+                     "GET https://example.invalid/ HTTP/1.1\r\nHost: example.invalid\r\n\r\n",
+                     "GET ftp://example.invalid/ HTTP/1.1\r\nHost: example.invalid\r\n\r\n"] {
+            let reply = try rawExchange(port: proxy.port, head)
+            XCTAssertTrue(reply.hasPrefix("HTTP/1.1 405"), reply)
+        }
+        XCTAssertTrue(proxy.connectedDestinations.isEmpty)
+    }
+
+    /// libsoup (WebKitGTK) sends plain http through an HTTP proxy as an absolute-form request, not CONNECT.
+    func testAbsoluteFormRequestReachesTheCheckedAddressInOriginForm() throws {
+        let server = try LoopbackHTTPServer(body: "plain")
+        defer { server.stop() }
+        let host = "plain.invalid"
+        let policy = PluginNetworkPolicy(config: try config(["\(host):\(server.port)"]),
+                                         approvals: [loopbackApproval(port: server.port, host: host)],
+                                         resolver: TestResolver(answers: [host: ["127.0.0.1"]]))
+        let proxy = try PluginEgressProxy.start(policy: policy)
+        defer { proxy.close() }
+        let reply = try rawExchange(port: proxy.port, "GET http://\(host):\(server.port)/path?q=1 HTTP/1.1\r\n"
+            + "Host: \(host):\(server.port)\r\nProxy-Connection: keep-alive\r\nProxy-Authorization: Basic eDp5\r\nAccept: */*\r\n\r\n")
+        XCTAssertTrue(reply.hasPrefix("HTTP/1.1 200"), reply)
+        XCTAssertTrue(reply.hasSuffix("plain"), reply)
+        let forwarded = try XCTUnwrap(server.requests.first)
+        XCTAssertTrue(forwarded.hasPrefix("GET /path?q=1 HTTP/1.1\r\n"), forwarded)
+        XCTAssertTrue(forwarded.contains("Host: \(host):\(server.port)\r\n"), forwarded)
+        XCTAssertTrue(forwarded.contains("Accept: */*\r\n"), forwarded)
+        XCTAssertTrue(forwarded.contains("Connection: close\r\n"), forwarded)
+        XCTAssertFalse(forwarded.lowercased().contains("proxy-"), forwarded)
+        XCTAssertEqual(proxy.connectedDestinations.map(\.address), [IPAddress(literal: "127.0.0.1")!])
+    }
+
+    func testAbsoluteFormRequestIsCheckedLikeConnect() throws {
+        let server = try LoopbackHTTPServer()
+        defer { server.stop() }
+        let host = "nas.invalid"
+        let policy = PluginNetworkPolicy(config: try config(["\(host):\(server.port)"]), approvals: [],
+                                         resolver: TestResolver(answers: [host: ["127.0.0.1"], "other.invalid": ["127.0.0.1"]]))
+        let proxy = try PluginEgressProxy.start(policy: policy)
+        defer { proxy.close() }
+        let unapproved = try rawExchange(port: proxy.port, "GET http://\(host):\(server.port)/ HTTP/1.1\r\nHost: \(host)\r\n\r\n")
+        XCTAssertTrue(unapproved.hasPrefix("HTTP/1.1 403"), unapproved)
+        XCTAssertNotNil(proxy.denial(host: host, port: server.port))
+        let unlisted = try rawExchange(port: proxy.port, "GET http://other.invalid:\(server.port)/ HTTP/1.1\r\nHost: other.invalid\r\n\r\n")
+        XCTAssertTrue(unlisted.hasPrefix("HTTP/1.1 403"), unlisted)
+        XCTAssertEqual(server.requests.count, 0)
+        XCTAssertTrue(proxy.connectedDestinations.isEmpty)
     }
 
     private func rawExchange(port: Int, _ text: String) throws -> String {
